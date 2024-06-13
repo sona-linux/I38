@@ -64,8 +64,7 @@ add_bookmark() {
                 bookmarksFile="${config}/i3/bookmarks"
             fi
         else
-            bookmarksFile="${config}/surfraw/bookmarks"
-            [[ -f "${config}/i3/bookmarks" ]] && bookmarksFile="${config}/i3/bookmarks"
+            bookmarksFile="${config}/i3/bookmarks"
         fi
 
         # Check for duplicates
