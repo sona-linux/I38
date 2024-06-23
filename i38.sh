@@ -466,7 +466,7 @@ bindsym \$mod+F4 kill
 bindsym \$mod+F1 exec --no-startup-id sgtk-menu -f
 
 # Desktop icons
-bindsym \$mod+Control+d exec --no-startup-id yad --icons --compact --no-buttons --title="Desktop" --close-on-unfocus --read-dir=${HOME}/Desktop
+bindsym \$mod+Control+d exec --no-startup-id ${i3Path}/scripts/desktop.sh
 
 # change focus
 # alt+tab and alt+shift+tab
@@ -662,13 +662,11 @@ else
     echo '# Startup applications'
     echo 'exec --no-startup-id clipster -d'
     echo 'exec orca'
+    echo "exec_always --no-startup-id ${i3Path}/scripts/desktop.sh"
 fi)
 
 # If you want to add personal customizations to i3, add them in ${i3Path}/customizations
 # It is not overwritten with the config file is recreated.
-$(if [[ -r "${i3Path}/customizations" ]]; then
-    echo "include \"${i3Path}/customizations\""
-else
-    echo "# Rerun the ${0##*/} script after creating the customizations file so it is detected."
-fi)
+    touch "${i3Path}/customizations"
+    include "${i3Path}/customizations"
 EOF
