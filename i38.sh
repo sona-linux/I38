@@ -667,6 +667,6 @@ fi)
 
 # If you want to add personal customizations to i3, add them in ${i3Path}/customizations
 # It is not overwritten with the config file is recreated.
-    touch "${i3Path}/customizations"
     include "${i3Path}/customizations"
 EOF
+touch "${i3Path}/customizations"
