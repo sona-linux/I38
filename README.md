@@ -3,7 +3,7 @@
 Accessibility setup script for the i3 window manager.
 
 ## i38.sh
-Released under the terms of the GPL License Version 3: http://www.wtfpl.net
+Released under the terms of the GPL License Version 3: https://www.gnu.org/licenses/
 This is a Stormux project: https://stormux.org
 
 

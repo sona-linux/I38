@@ -174,7 +174,7 @@ yesno() {
 
 help() {
     echo "${0##*/}"
-    echo "Released under the terms of the WTFPL License: http://www.wtfpl.net"
+    echo "Released under the terms of the GPL V3 License: https://www.gnu.org/licenses/"
     echo -e "This is a Stormux project: https://stormux.org\n"
     echo -e "Usage:\n"
     echo "With no arguments, create the i3 configuration."
