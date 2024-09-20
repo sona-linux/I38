@@ -469,7 +469,7 @@ bindsym XF86AudioStop exec --no-startup-id play -qV0 "| sox -np synth 0.03 sin 2
 bindsym XF86AudioNext exec --no-startup-id play -qV0 "| sox -np synth 0.03 sin 2000 pad 0 .02" "| sox -np synth 0.03 sin 2000" norm 1.0 vol 0.4 & ${i3Path}/scripts/music_controler.sh next
 
 # start a terminal
-bindsym \$mod+Return exec ${i3Path}/scripts/i3-sensible-terminal
+bindsym \$mod+Return exec ${i3Path}/scripts/i3-sensible-terminal.sh
 
 # kill focused window
 bindsym \$mod+F4 kill
