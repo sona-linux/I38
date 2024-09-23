@@ -22,7 +22,7 @@ An uppercase I looks like a 1, 3 from i3, and 8 because the song [We Are 138](ht
 - libcanberra: [optional]To play the desktop login sound.
 - libnotify: For sending notifications
 - notification-daemon: To handle notifications
-- xfce4-notifyd: For sending notifications Replaces  notification-daemon requires Orca from git.
+- xfce4-notifyd: For sending notifications Replaces  notification-daemon requires Orca from git (Sway user will need to install the customized variant at <https://github.com/icasdri/xfce4-notifyd-layer-shell>)
 - ocrdesktop: For getting contents of the current window with OCR.
 - pamixer: for the mute-unmute script
 - playerctl: music controls
