@@ -651,8 +651,12 @@ fi
 
 cat << EOF >> ${i3Path}/config
 # Auto start section
-$(if [[ $sounds -eq 0 ]]; then
-    echo "exec_always --no-startup-id ${i3Path}/scripts/sound.py"
+$(if [[ $sounzzds -eq 0 ]]; then
+    if [[ $usingSway -eq 0 ]]; then
+        echo "exec --no-startup-id ${i3Path}/scripts/sound.py"
+    else
+        echo "exec_always --no-startup-id ${i3Path}/scripts/sound.py"
+    fi
 fi
 if [[ $loginSound -eq 0 ]]; then
     echo 'exec --no-startup-id canberra-gtk-play -i desktop-login'
