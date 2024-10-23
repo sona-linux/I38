@@ -399,7 +399,7 @@ if command -v acpi &> /dev/null ; then
     batteryAlert=$(yesno "Do you want low battery notifications?")
 fi
 brlapi=1
-brlapi=$(yesno "Do you want to use a braille display with $screenReader?")
+brlapi=$(yesno "Do you want to use a braille display with ${screenReader##*/}?")
 sounds=1
 sounds=$(yesno "Do you want window event sounds?")
 # Play Login Sound
