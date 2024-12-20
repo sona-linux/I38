@@ -641,8 +641,12 @@ bindsym Mod1+b exec --no-startup-id ${i3Path}/scripts/battery_status.sh, mode "d
 bindsym g exec ${i3Path}/scripts/game_controler.sh -s, mode "default"
 # Get a list of windows in the current workspace
 bindsym apostrophe exec --no-startup-id ${i3Path}/scripts/window_list.sh, mode "default"
-# Restart $screenReader
-bindsym Shift+o exec $screenReader --replace, mode "default"
+# Restart Cthulhu
+bindsym Shift+c exec $(command -v cthulhu) --replace, mode "default"
+# Restart Orca
+bindsym Shift+o exec $(command -v orca) --replace, mode "default"
+# Toggle screen reader
+bindsym Shift+t exec ${i3Path}/scripts/toggle_screenreader.sh, mode "default"
 $(if [[ $usingSway -eq 0 ]]; then
     echo "# reload the configuration file"
     echo "bindsym Control+semicolon exec bash -c '$i3msg -t command reload && spd-say -P important -Cw "I38 Configuration reloaded."', mode "default""
