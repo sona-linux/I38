@@ -719,8 +719,34 @@ else
     echo "exec_always --no-startup-id ${i3Path}/scripts/desktop.sh"
 fi)
 
+# First run help documentation
+exec --no-startup-id bash -c 'if [[ -f "${i3Path}/firstrun" ]]; then ${webBrowser} "${i3Path}/I38.html"& rm "${i3Path}/firstrun"; fi'
+
 # If you want to add personal customizations to i3, add them in ${i3Path}/customizations
 # It is not overwritten with the config file is recreated.
     include "${i3Path}/customizations"
 EOF
 touch "${i3Path}/customizations"
+# Move html help file to destination
+cp I38.html "${i3Path}/I38.html"
+
+# More readable version of variables.
+escapeKey="${escapeKey//Mod1/Alt}"
+escapeKey="${escapeKey//Mod4/Super}"
+mod="${mod//Mod1/Alt}"
+mod="${mod//Mod4/Super}"
+webBrowser="${webBrowser##*/}"
+screenReader="${screenReader##*/}"
+textEditor="${textEditor##*/}"
+fileBrowser="${fileBrowser##*/}"
+
+# Customize the html file to the user's choices.
+sed -i -e "s|BROWSER|${webBrowser}|g" \
+    -e "s|MODKEY|${mod}|g" \
+    -e "s|SCREENREADER|${screenReader}|g" \
+    -e "s|RATPOISONKEY|${escapeKey}|g" \
+    -e "s|TEXTEDITOR|${textEditor}|g" \
+    -e "s|FILEBROWSER|${fileBrowser}|g" "${i3Path}/I38.html"
+
+# Create the firstrun file
+touch "${i3Path}/firstrun"
