@@ -16,15 +16,17 @@ An uppercase I looks like a 1, 3 from i3, and 8 because the song [We Are 138](ht
 
 - i3-wm: The i3 window manager.
 - acpi: [optional] for battery status. It will still work even without this package, but uses it if it is installed. Required for the battery monitor with sound alerts.
+- bc: For the information panel.
 - dex: [optional] Alternative method for auto starting applications.
 - clipster: clipboard manager
 - jq: for getting the current workspace
-- libcanberra: [optional]To play the desktop login sound.
+- libcanberra: [optional] To play the desktop login sound.
 - libnotify: For sending notifications
 - notification-daemon: To handle notifications
-- xfce4-notifyd: For sending notifications Replaces  notification-daemon requires Orca from git (Sway user will need to install the customized variant at <https://github.com/icasdri/xfce4-notifyd-layer-shell>)
+- xfce4-notifyd: For sending notifications Replaces  notification-daemon (Sway user will need to install the customized variant at <https://github.com/icasdri/xfce4-notifyd-layer-shell>)
 - ocrdesktop: For getting contents of the current window with OCR.
 - pamixer: for the mute-unmute script
+- pcmanfm: [optional] Graphical file manager.
 - playerctl: music controls
 - python-gobject: for applications menu.
 - python-i3ipc: for sounds etc.
