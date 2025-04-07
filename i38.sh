@@ -591,6 +591,9 @@ mode "panel" {
     # System information bound to s
     bindsym s exec --no-startup-id ${i3Path}/scripts/sysinfo.sh, mode "default"
     
+    # Simple notes system bound to n
+    bindsym n exec --no-startup-id ${i3Path}/scripts/notes.py, mode "default"
+    
     # Exit panel mode without any action
     bindsym Escape mode "default"
     bindsym Control+g mode "default"
