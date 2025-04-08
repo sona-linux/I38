@@ -588,6 +588,9 @@ mode "panel" {
     # Weather information bound to w
     bindsym w exec --no-startup-id ${i3Path}/scripts/weather.sh, mode "default"
     
+    # Magic wormhole bound to shift+W
+    bindsym Shift+w exec --no-startup-id ${i3Path}/scripts/wormhole.py, mode "default"
+    
     # System information bound to s
     bindsym s exec --no-startup-id ${i3Path}/scripts/sysinfo.sh, mode "default"
     

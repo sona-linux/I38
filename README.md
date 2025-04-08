@@ -34,6 +34,7 @@ An uppercase I looks like a 1, 3 from i3, and 8 because the song [We Are 138](ht
 - remind: [optional]For reminder notifications, Requires notify-daemon and notify-send for automatic reminders.
 - sox: for sounds.
 - transfersh: [optional] for file sharing GUI
+- magic-wormhole: [optional] for file sharing with magic-wormhole GUI
 - udiskie: [optional] for automatically mounting removable storage
 - x11bell: [optional] Bell support if you do not have a PC speaker. Available from https://github.com/jovanlanik/x11bell
 - xclip: Clipboard support
