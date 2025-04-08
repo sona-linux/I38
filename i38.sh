@@ -276,6 +276,10 @@ while getopts "${args}" i ; do
     esac
 done
 
+# Mod1 alt
+# Mod4 super
+# Mod2 and Mod3 not usually defined.
+
 # Configuration questions
 export i3Mode=$(yesno "Would you like to use ratpoison mode? This behaves more like strychnine, with an escape key followed by keybindings. (Recommended)")
 # Prevent setting ratpoison mode key to the same as default mode key
@@ -605,6 +609,11 @@ fi)
 $(if command -v blueman-manager &> /dev/null ; then
     echo "# Bluetooth bound to b"
     echo "bindsym b exec --no-startup-id blueman-manager, mode \"default\""
+fi)
+
+$(if command -v lxsession-logout &> /dev/null ; then
+    echo "# Power options bound to p"
+    echo "bindsym p exec --no-startup-id lxsession-logout, mode \"default\""
 fi)
 
     # Exit panel mode without any action
