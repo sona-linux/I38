@@ -25,15 +25,19 @@ An uppercase I looks like a 1, 3 from i3, and 8 because the song [We Are 138](ht
 - lxsession: [optional] For GUI power options like shutdown
 - magic-wormhole: [optional] for file sharing with magic-wormhole GUI
 - notification-daemon: To handle notifications
-- ocrdesktop: For getting contents of the current window with OCR.
 - pamixer: for the mute-unmute script
 - pandoc or markdown: To generate html files.
 - pcmanfm: [optional] Graphical file manager.
 - playerctl: music controls
 - python-gobject: for applications menu.
 - python-i3ipc: for sounds etc.
+- python-pillow: For OCR
+- python-pytesseract: For OCR
 - remind: [optional] For reminder notifications, Requires notify-daemon and notify-send for automatic reminders.
+scrot: For OCR
 - sox: for sounds.
+- tesseract: For OCR
+- tesseract-data-eng: For OCR
 - transfersh: [optional] for file sharing GUI
 - udiskie: [optional] for automatically mounting removable storage
 - x11bell: [optional] Bell support if you do not have a PC speaker. Available from https://github.com/jovanlanik/x11bell
