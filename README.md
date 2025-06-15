@@ -38,7 +38,6 @@ scrot: For OCR
 - sox: for sounds.
 - tesseract: For OCR
 - tesseract-data-eng: For OCR
-- transfersh: [optional] for file sharing GUI
 - udiskie: [optional] for automatically mounting removable storage
 - x11bell: [optional] Bell support if you do not have a PC speaker. Available from https://github.com/jovanlanik/x11bell
 - xbacklight: [optional] for screen brightness adjustment
@@ -47,9 +46,11 @@ scrot: For OCR
 - xorg-setxkbmap: [optional] for multiple keyboard layouts
 - yad: For screen reader accessible dialogs
 
-I38 will try to detect your browser, file manager, and text editor and present you with a list of options to bind to their launch keys. It will also create bindings for pidgin and mumble if they are installed. To use the bindings, press your ratpoison mode key which is set when you run the i38.sh script. Next, press the binding for the application you want; w for web browser, e for text editor, f for file manager, m for mumble, etc. To learn all the bindings, find and read the mode ratpoison section of ~/.config/i3/config or use the help binding key, alt or super depending on your settings with Shift+F1.
+I38 will try to detect your browser, file manager, and text editor and present you with a list of options to bind to their launch keys. It will also create bindings for pidgin and mumble if they are installed. Additionally, you can now add custom applications with your own keybindings during the setup process. To use the bindings, press your ratpoison mode key which is set when you run the i38.sh script. Next, press the binding for the application you want; w for web browser, e for text editor, f for file manager, m for mumble, etc. To learn all the bindings, find and read the mode ratpoison section of ~/.config/i3/config or use the help binding key, alt or super depending on your settings with Shift+F1.
 
-The login sound uses the GTK sound theme. Configure this using GTK configuration files or gsettings. Replace "name" with the name of the theme you want to use.
+Ratpoison mode is now enabled by default for better accessibility and ease of use.
+
+Sound themes can be configured using GTK configuration files or gsettings. Replace "name" with the name of the theme you want to use.
 
 Note that if you enable all sound events as shown below, you'll also hear GTK sounds when moving around menus, buttons, etc, if the sound theme has sounds for those events.
 
@@ -92,6 +93,125 @@ You can apply the same configuration to GTK2 apps. Create or edit ~/.gtkrc-2.0
 I38 is an adaptation of the old Strychnine project which was based on the Ratpoison window manager. Ratpoison is a screen-like window manager, and the important concept from that, which applies to I38, is adding keyboard shortcuts without conflicting application shortcuts. This is done with an "escape key".
 
 When creating I38, I really wanted to port that functionality over, because it is very powerful and allows for lots and lots of shortcuts while minimizing collisions between shortcuts. So, for example, if you have chosen brave as your web browser, and selected alt+escape as your ratpoison mode key, you can quickly launch brave by pressing alt+escape followed by the letter w.
+
+
+## Custom Applications in Ratpoison Mode
+
+I38 now includes a powerful system for adding custom applications to ratpoison mode with user-defined keybindings. During the configuration process, after setting up window event sounds, you'll be prompted to add custom applications that will be accessible through ratpoison mode.
+
+### How It Works
+
+The system will prompt you through a series of questions for each application you want to add:
+
+1. **Application Name**: A descriptive name for the application
+2. **Execution Command**: The full path or command to run the application
+3. **Command Flags**: Optional command-line arguments
+4. **Keybinding**: A custom key combination using I38's notation system
+
+### Keybinding Notation System
+
+I38 uses a simple notation system to define keybindings that supports modifiers and special keys:
+
+#### Modifiers
+- `^` = Control (Ctrl)
+- `!` = Alt
+- `#` = Super (Windows/Cmd key)
+- `m` = Your chosen mod key (configured during setup)
+- Uppercase letters automatically add Shift (e.g., `C` = Shift+c)
+
+#### Special Keys
+- **Function Keys**: `f1`, `f2`, ... `f12`
+- **Arrow Keys**: `up`, `down`, `left`, `right`
+- **Navigation Keys**: `home`, `end`, `pageup`, `pagedown`
+- **Editing Keys**: `insert`, `delete`, `backspace`
+- **Other Keys**: `space`, `tab`, `return`, `escape`, `print`
+
+#### Example Keybindings
+- `c` = Just the 'c' key
+- `^c` = Control+c
+- `!f1` = Alt+F1
+- `mspace` = Your mod key + Space
+- `^!up` = Control+Alt+Up arrow
+- `#pagedown` = Super+Page Down
+- `C` = Shift+c
+- `^C` = Control+Shift+c
+
+### Example Configuration Session
+
+Here's what the configuration prompts look like:
+
+```
+Enter application name (or press enter when finished): Discord
+Enter execution path/command for Discord: discord
+Enter command line flags for Discord (optional): --no-sandbox
+Enter keybinding for Discord (Examples: c, ^c, !f1, mspace, ^!up) or ? for help: d
+```
+
+Another example:
+```
+Enter application name (or press enter when finished): Terminal Calculator
+Enter execution path/command for Terminal Calculator: gnome-calculator
+Enter command line flags for Terminal Calculator (optional): 
+Enter keybinding for Terminal Calculator (Examples: c, ^c, !f1, mspace, ^!up) or ? for help: ^#c
+```
+
+### Getting Help During Configuration
+
+If you type `?` when prompted for a keybinding, I38 will display a comprehensive help screen with:
+- Complete modifier notation reference
+- List of all supported special keys
+- Multiple examples of different keybinding combinations
+- Rules about uppercase letters and Shift
+
+### Conflict Detection
+
+I38 automatically prevents keybinding conflicts by:
+- Maintaining a list of all existing ratpoison mode bindings
+- Checking your custom keybinding against reserved keys
+- Showing an error message if you try to use a taken keybinding
+- Asking you to choose a different key combination
+
+### Reserved Keybindings
+
+The following keys are already used in ratpoison mode and cannot be assigned to custom applications:
+
+- `c` = Terminal
+- `e` = Text editor
+- `f` = File manager
+- `w` = Web browser
+- `k` = Kill window
+- `m` = Mumble (if installed)
+- `p` = Pidgin (if installed)
+- `g` = Game controller status
+- Various modifier combinations for volume, music controls, etc.
+
+### Using Your Custom Applications
+
+Once configured, access your custom applications by:
+1. Press your ratpoison mode key (e.g., Alt+Escape)
+2. Press your custom keybinding (e.g., `d` for Discord)
+3. The application launches and ratpoison mode exits
+
+### Advanced Examples
+
+**Media Applications:**
+- `vlc` bound to `v` for VLC media player
+- `spotify` bound to `^s` for Spotify with Control+s
+
+**Development Tools:**
+- `code` bound to `mf2` for VS Code with mod+F2
+- `gimp` bound to `!g` for GIMP with Alt+g
+
+**System Tools:**
+- `htop` bound to `^#h` for system monitor with Control+Super+h
+- `pavucontrol` bound to `!space` for audio control with Alt+Space
+
+### Tips for Choosing Keybindings
+
+1. **Keep it memorable**: Use the first letter of the application name when possible
+2. **Group related apps**: Use similar modifiers for related applications
+3. **Consider frequency**: Use simpler keys for frequently used applications
+4. **Avoid conflicts**: The system will warn you, but plan ahead for a logical layout
 
 
 ## Panel Mode
