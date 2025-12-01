@@ -329,9 +329,17 @@ if [[ $# -ne 0 ]]; then
         notification="${notification/${url}[[:space:]]/}"
         url="${url%[[:space:].?!]}"
     fi
-    if command -v xclip &> /dev/null && [[ "${#url}" -gt 3 ]]; then
-        echo "${url}" | xclip -selection clipboard
-        notify-send --hint=int:transient:1 -t 500 -r 38 "${notification} The URL has been copied to the clipboard."
+    if [[ "${#url}" -gt 3 ]]; then
+        # Copy URL to clipboard using appropriate tool
+        if [[ -n "${WAYLAND_DISPLAY}" ]] && command -v wl-copy &> /dev/null; then
+            echo "${url}" | wl-copy
+            notify-send --hint=int:transient:1 -t 500 -r 38 "${notification} The URL has been copied to the clipboard."
+        elif command -v xclip &> /dev/null; then
+            echo "${url}" | xclip -selection clipboard
+            notify-send --hint=int:transient:1 -t 500 -r 38 "${notification} The URL has been copied to the clipboard."
+        else
+            notify-send --hint=int:transient:1 -t 500 -r 38 "${*}"
+        fi
     else
         notify-send --hint=int:transient:1 -t 500 -r 38 "${*}"
     fi
