@@ -46,6 +46,17 @@ scrot: For OCR
 - xorg-setxkbmap: [optional] for multiple keyboard layouts
 - yad: For screen reader accessible dialogs
 
+### AI Assistant (Optional)
+- python-requests: For Ollama integration
+- claude: [optional] Claude Code CLI for Claude AI integration. Install from https://claude.ai/code
+- ollama: [optional] Local AI models. Install from https://ollama.ai
+
+### Voice Mode (Optional)
+- python-speechrecognition: For voice input recognition
+- python-pyaudio: For audio recording
+- pocketsphinx: [optional] For offline speech recognition fallback
+- flac: [optional] For better audio encoding in speech recognition
+
 I38 will try to detect your browser, file manager, and text editor and present you with a list of options to bind to their launch keys. It will also create bindings for pidgin and mumble if they are installed. Additionally, you can now add custom applications with your own keybindings during the setup process. To use the bindings, press your ratpoison mode key which is set when you run the i38.sh script. Next, press the binding for the application you want; w for web browser, e for text editor, f for file manager, m for mumble, etc. To learn all the bindings, find and read the mode ratpoison section of ~/.config/i3/config or use the help binding key, alt or super depending on your settings with Shift+F1.
 
 Ratpoison mode is now enabled by default for better accessibility and ease of use.
@@ -93,6 +104,61 @@ You can apply the same configuration to GTK2 apps. Create or edit ~/.gtkrc-2.0
 I38 is an adaptation of the old Strychnine project which was based on the Ratpoison window manager. Ratpoison is a screen-like window manager, and the important concept from that, which applies to I38, is adding keyboard shortcuts without conflicting application shortcuts. This is done with an "escape key".
 
 When creating I38, I really wanted to port that functionality over, because it is very powerful and allows for lots and lots of shortcuts while minimizing collisions between shortcuts. So, for example, if you have chosen brave as your web browser, and selected alt+escape as your ratpoison mode key, you can quickly launch brave by pressing alt+escape followed by the letter w.
+
+
+## AI Assistant
+
+I38 includes an integrated AI assistant accessible through ratpoison mode with the 'a' key. The AI assistant provides accessibility-focused AI interaction with support for multiple providers:
+
+### Features
+
+- **Multiple AI Providers**: Support for Claude Code and Ollama
+- **Voice Input & Output**: Hands-free voice interaction with speech recognition and synthesis
+- **Wake Word Detection**: Continuous listening mode with customizable wake phrases
+- **Contextual Questions**: Ask questions about the currently focused window
+- **File Analysis**: Share files with the AI for analysis
+- **Image Description**: Take screenshots and get AI descriptions for accessibility
+- **Selected Text Analysis**: Analyze selected text or screen content using OCR
+- **Action Confirmation**: Optional confirmation dialogs for AI-suggested actions
+- **Keyboard Shortcuts**: F4 for voice input, F5 for continuous listening toggle
+- **Accessibility First**: Full screen reader compatibility with keyboard navigation
+
+### Usage
+
+1. Press your ratpoison mode key (e.g., Alt+Escape)
+2. Press 'a' to launch the AI assistant
+3. Use Tab to navigate between the Interaction and Settings tabs
+4. In the Interaction tab:
+   - Enter your question in the text area
+   - Use "Ask AI Question" for general queries
+   - Use "Ask About Focused Window" to include window context
+   - Use "Request AI Action" for step-by-step instructions
+   - Use "Browse" to select files for analysis
+   - Use "Describe Screenshot" for visual content
+   - Use "Analyze Selected Text/Screen Content" to analyze selected text or perform OCR
+   
+5. Voice Mode (if enabled):
+   - Press F4 or click "🎤 Voice Question" to speak your question
+   - Toggle continuous listening with F5 or "👂 Continuous Listen"
+   - Say your wake phrase (default: "hey assistant") when continuous listening is active
+   - Responses are automatically spoken if voice output is enabled
+
+### Configuration
+
+The AI assistant stores its configuration in `~/.config/stormux/I38/ai.conf` using XDG directory standards. Settings include:
+
+- AI provider selection (Claude Code or Ollama)
+- Ollama model selection and host configuration
+- Action confirmation preferences
+- Voice input/output settings
+- Wake word customization
+- Voice recognition timeout settings
+
+### Providers
+
+**Claude Code**: Requires the Claude Code CLI to be installed and authenticated. Supports text, code, and image analysis.
+
+**Ollama**: Requires Ollama service to be running locally. Automatically discovers available models and supports text analysis.
 
 
 ## Custom Applications in Ratpoison Mode

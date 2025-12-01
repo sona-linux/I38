@@ -285,7 +285,8 @@ populateUsedKeys() {
     usedKeys["Control+semicolon"]=1
     usedKeys["Control+Shift+semicolon"]=1
     usedKeys["Shift+exclam"]=1
-    usedKeys["Control+q"]=1
+    usedKeys["\$mod+q"]=1
+    usedKeys["Control+\$mod+q"]=1
     usedKeys["Escape"]=1
     usedKeys["Control+g"]=1
 }
@@ -440,7 +441,7 @@ while [[ "$escapeKey" == "$mod" ]]; do
     escapeKey="$(menulist "Ratpoison mode key:" Control+t Control+z Control+Escape Alt+Escape Control+Space Super)"
     escapeKey="${escapeKey//Alt/Mod1}"
     escapeKey="${escapeKey//Super/Mod4}"
-    mod="$(menulist "I3 mod key, for top level bindings:" Alt Control Super)"
+    mod="$(menulist "I3 mod key, for top level bindings:" Alt Super)"
     mod="${mod//Alt/Mod1}"
     mod="${mod//Super/Mod4}"
     if [ "$escapeKey" == "$mod" ]; then
@@ -828,6 +829,8 @@ bindsym Mod1+Shift+u exec --no-startup-id play -qV0 "| sox -np synth 0.03 sin 20
 bindsym Mod1+b exec --no-startup-id ${i3Path}/scripts/battery_status.sh, mode "default"
 #Check controller battery status
 bindsym g exec ${i3Path}/scripts/game_controller.sh -s, mode "default"
+# AI Assistant bound to a
+bindsym a exec ${i3Path}/scripts/ai.py, mode "default"
 # Get a list of windows in the current workspace
 bindsym apostrophe exec --no-startup-id ${i3Path}/scripts/window_list.sh, mode "default"
 # Restart Cthulhu
@@ -859,7 +862,8 @@ done)
 # Run dialog with exclamation 
 bindsym Shift+exclam exec ${i3Path}/scripts/run_dialog.sh, mode "default"
 # exit i3 (logs you out of your X session)
-bindsym Control+q exec bash -c 'yad --image "dialog-question" --title "I38" --button=yes:0 --button=no:1 --text "You pressed the exit shortcut. Do you really want to exit i3? This will end your X session." && $i3msg -t run_command exit'
+bindsym \$mod+q exec bash -c 'yad --image "dialog-question" --title "I38" --button=yes:0 --button=no:1 --text "You pressed the exit shortcut. Do you really want to exit i3? This will end your X session." && $i3msg -t run_command exit'
+bindsym Control+\$mod+q exec bash -c 'yad --image "dialog-question" --title "I38" --button=yes:0 --button=no:1 --text "You pressed the exit shortcut. Do you really want to exit i3? This will end your X session." && $i3msg -t run_command exit'
 # Exit ratpoison mode without any action escape or Control+g
 bindsym Escape mode "default"
 bindsym Control+g mode "default"
