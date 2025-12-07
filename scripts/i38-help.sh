@@ -11,7 +11,7 @@
 # You should have received a copy of the GNU General Public License along with I38. If not, see <https://www.gnu.org/licenses/>.
                                                                                                                                                                           
  
-configPath="$(readlink -f $0)"
+configPath="$(readlink -f "$0")"
 configPath="${configPath%/*/*}"
 
 if [[ -f "${configPath}/config" ]]; then
@@ -37,6 +37,6 @@ for i in "${!helpText[@]}" ; do
     helpText[$i]="${helpText[$i]/, exec spd-say*/$'\n'}"
 done
 helpText+=("End of text. Please press Control+Home to jump to the beginning of this document.")
-echo "${helpText[@]}" | yad --text-info --show-cursor --title "I38 help" --button "Close:0" --listen
+echo -e "${helpText[@]}" | yad --text-info --show-cursor --title "I38 help" --button "Close:0" --listen
 
 exit 0
