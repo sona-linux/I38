@@ -1149,6 +1149,10 @@ $(if [[ $sounds -eq 0 ]]; then
         echo "exec_always --no-startup-id ${i3Path}/scripts/sound.py"
     fi
 fi
+# i3 watchdog - monitors i3 responsiveness and auto-recovers from freezes
+if [[ $usingSway -ne 0 ]]; then
+    echo "exec_always --no-startup-id ${i3Path}/scripts/i3_watchdog.sh"
+fi
 # xbrlapi is X11-only, skip on Sway/Wayland
 if [[ $brlapi -eq 0 ]] && [[ $usingSway -ne 0 ]]; then
     echo 'exec --no-startup-id xbrlapi --quiet'

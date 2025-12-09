@@ -50,13 +50,20 @@ def on_new_window(self,i3):
 
 def on_close_window(self,i3):
     try:
-        windowName = getattr(i3.container, 'name', None)
-        windowClass = getattr(i3.container, 'window_class', None)
+        # Get container early - if this fails, bail immediately
+        container = getattr(i3, 'container', None)
+        if container is None:
+            return
+
+        # Fast checks with immediate bailout on any issue
+        windowName = getattr(container, 'name', None)
+        windowClass = getattr(container, 'window_class', None)
+
         # Skip sound only for notification daemon (it has its own sound)
         if windowName != 'xfce4-notifyd' and windowClass != 'xfce4-notifyd':
             play_sound_async('play -nqV0 synth .25 sin 880:440 sin 920:480 remix - norm -3 pitch -500')
     except Exception:
-        # Silently ignore errors to prevent blocking i3
+        # Silently ignore any errors - better no sound than blocking i3
         pass
 
 def on_mode(self,event):
