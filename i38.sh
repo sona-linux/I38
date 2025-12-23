@@ -169,7 +169,7 @@ menulist() {
 rangebox() {
     dialog --title "I38" \
     --backtitle "Use the arrow keys to select a number, then press enter." \
-    --rangebox "$1" -1 -1 $2 $3 $4 --stdout
+    --rangebox "$1" -1 -1 "$2" "$3" "$4" --stdout
 }
 
 yesno() {
@@ -179,161 +179,85 @@ yesno() {
     return $?
 }
 
-# Custom application keybinding functions
-declare -A usedKeys
-declare -a customApps
+# Personal mode helpers
+normalize_ratpoison_key() {
+    local key="$1"
 
-showKeybindingHelp() {
-    dialog --title "I38 Keybinding Help" --msgbox \
-"Keybinding Notation:
-Modifiers: ^ = Ctrl, ! = Alt, # = Super, m = your mod key
-Special keys: f1-f12, up/down/left/right, space, tab, return
-              home/end/insert/delete/pageup/pagedown, print
-              backspace, escape
+    key="${key//Alt/Mod1}"
+    key="${key//Super Left/Super_L}"
+    key="${key//Super Right/Super_R}"
 
-Examples:
-  c           = just 'c' key
-  ^c          = Ctrl+c
-  !f1         = Alt+F1  
-  mspace      = mod+Space
-  ^!up        = Ctrl+Alt+Up
-  #pagedown   = Super+Page_Down
-
-Uppercase letters imply Shift (e.g., C = Shift+c)" 0 0
+    echo "$key"
 }
 
-convertKeybinding() {
-    local input="$1"
-    local result=""
-    local baseKey=""
-    
-    # Handle modifiers
-    if [[ "$input" == *"^"* ]]; then
-        result+="Control+"
-        input="${input//^/}"
-    fi
-    if [[ "$input" == *"!"* ]]; then
-        result+="Mod1+"
-        input="${input//!/}"
-    fi
-    if [[ "$input" == *"#"* ]]; then
-        result+="Mod4+"
-        input="${input//#/}"
-    fi
-    if [[ "$input" == *"m"* ]]; then
-        result+="\$mod+"
-        input="${input//m/}"
-    fi
-    
-    # Handle shift for uppercase letters
-    if [[ "$input" =~ [A-Z] ]]; then
-        result+="Shift+"
-        input="${input,,}"
-    fi
-    
-    # Convert special keys
-    case "$input" in
-        f[1-9]|f1[0-2]) baseKey="F${input#f}" ;;
-        up|down|left|right) baseKey="$input" ;;
-        space) baseKey="space" ;;
-        tab) baseKey="Tab" ;;
-        return) baseKey="Return" ;;
-        escape) baseKey="Escape" ;;
-        backspace) baseKey="BackSpace" ;;
-        print) baseKey="Print" ;;
-        home) baseKey="Home" ;;
-        end) baseKey="End" ;;
-        insert) baseKey="Insert" ;;
-        delete) baseKey="Delete" ;;
-        pageup) baseKey="Page_Up" ;;
-        pagedown) baseKey="Page_Down" ;;
-        *) baseKey="$input" ;;
-    esac
-    
-    echo "${result}${baseKey}"
-}
+select_personal_mode_key() {
+    local ratpoisonModeKeys=(
+        "Control+t"
+        "Control+z"
+        "Control+Escape"
+        "Alt+Escape"
+        "Control+space"
+        "Super Left"
+        "Super Right"
+    )
+    local personalModeKeyOptions=()
+    local option normalizedOption
 
-populateUsedKeys() {
-    # Populate with existing ratpoison mode bindings
-    usedKeys["Shift+slash"]=1
-    usedKeys["c"]=1
-    usedKeys["e"]=1
-    usedKeys["f"]=1
-    usedKeys["\$mod+e"]=1
-    usedKeys["w"]=1
-    usedKeys["k"]=1
-    usedKeys["m"]=1
-    usedKeys["Print"]=1
-    usedKeys["\$mod+r"]=1
-    usedKeys["p"]=1
-    usedKeys["\$mod+s"]=1
-    usedKeys["Mod1+Shift+0"]=1
-    usedKeys["Mod1+Shift+9"]=1
-    usedKeys["Mod1+Shift+equal"]=1
-    usedKeys["Mod1+Shift+minus"]=1
-    usedKeys["Mod1+Shift+z"]=1
-    usedKeys["Mod1+Shift+c"]=1
-    usedKeys["Mod1+Shift+x"]=1
-    usedKeys["Mod1+Shift+v"]=1
-    usedKeys["Mod1+Shift+b"]=1
-    usedKeys["Mod1+Shift+u"]=1
-    usedKeys["Mod1+b"]=1
-    usedKeys["g"]=1
-    usedKeys["apostrophe"]=1
-    usedKeys["Shift+c"]=1
-    usedKeys["Shift+o"]=1
-    usedKeys["Shift+t"]=1
-    usedKeys["Control+semicolon"]=1
-    usedKeys["Control+Shift+semicolon"]=1
-    usedKeys["Shift+exclam"]=1
-    usedKeys["\$mod+q"]=1
-    usedKeys["Control+\$mod+q"]=1
-    usedKeys["Escape"]=1
-    usedKeys["Control+g"]=1
-}
-
-inputText() {
-    # Args: prompt text
-    dialog --title "I38" --inputbox "$1" 0 0 --stdout
-}
-
-addCustomApplication() {
-    local appName appCommand appFlags keybinding convertedKey
-    
-    populateUsedKeys
-    
-    while true; do
-        appName="$(inputText "Custom Applications:\n\nEnter application name (or press enter when finished):")"
-        [[ -z "$appName" ]] && break
-        
-        appCommand="$(inputText "Enter execution path/command for $appName:")"
-        [[ -z "$appCommand" ]] && continue
-        
-        appFlags="$(inputText "Enter command line flags for $appName (optional):")"
-        
-        while true; do
-            keybinding="$(inputText "Enter keybinding for $appName (Examples: c, ^c, !f1, mspace, ^!up) or ? for help:")"
-            
-            if [[ "$keybinding" == "?" ]]; then
-                showKeybindingHelp
-                continue
-            fi
-            
-            [[ -z "$keybinding" ]] && break
-            
-            convertedKey="$(convertKeybinding "$keybinding")"
-            
-            if [[ -n "${usedKeys[$convertedKey]}" ]]; then
-                dialog --title "I38" --msgbox "Keybinding '$keybinding' ($convertedKey) is already in use. Please choose another." 0 0
-                continue
-            fi
-            
-            # Add to arrays
-            customApps+=("$appName|$appCommand|$appFlags|$convertedKey")
-            usedKeys["$convertedKey"]=1
-            break
-        done
+    for option in "${ratpoisonModeKeys[@]}"; do
+        normalizedOption="$(normalize_ratpoison_key "$option")"
+        if [[ "$normalizedOption" != "$escapeKey" ]]; then
+            personalModeKeyOptions+=("$option")
+        fi
     done
+
+    if [[ ${#personalModeKeyOptions[@]} -eq 0 ]]; then
+        echo ""
+        return
+    fi
+
+    local selectedKey
+    selectedKey="$(menulist "Personal mode key:" "${personalModeKeyOptions[@]}")"
+    normalize_ratpoison_key "$selectedKey"
+}
+
+update_personal_customizations() {
+    local customizationsPath="${i3Path}/customizations"
+    local startMarker="# I38 Personal mode start"
+    local endMarker="# I38 Personal mode end"
+    local personalModeBlock
+
+    if personal_mode_exists; then
+        return
+    fi
+
+    if [[ "${personalModeEnabled:-1}" -ne 0 ]] || [[ -z "$personalModeKey" ]]; then
+        return
+    fi
+
+    personalModeBlock=$(cat << EOF
+${startMarker}
+bindsym ${personalModeKey} mode "personal"
+# A template mode where you can bind items that will not be overwritten during updates
+mode "personal" {
+    bindsym F1 exec ${i3Path}/scripts/i38-help-personal.sh, mode "default"
+    bindsym Escape mode "default"
+    bindsym Control+g mode "default"
+}
+${endMarker}
+EOF
+)
+
+    if [[ -f "$customizationsPath" ]] && [[ -s "$customizationsPath" ]]; then
+        printf "\n%s\n" "$personalModeBlock" >> "$customizationsPath"
+    else
+        printf "%s\n" "$personalModeBlock" > "$customizationsPath"
+    fi
+}
+
+personal_mode_exists() {
+    local customizationsPath="${i3Path}/customizations"
+
+    [[ -f "$customizationsPath" ]] && grep -q 'mode "personal"' "$customizationsPath"
 }
 
 load_config() {
@@ -346,20 +270,6 @@ load_config() {
         if [[ -n "$kbd" ]]; then
             IFS=' ' read -ra kbd <<< "$kbd"
         fi
-
-        # Reconstruct customApps array from numbered entries
-        customApps=()
-        local i=0
-        local varName
-        while : ; do
-            varName="customApp_$i"
-            if [[ -n "${!varName}" ]]; then
-                customApps+=("${!varName}")
-                ((i++))
-            else
-                break
-            fi
-        done
 
         return 0
     fi
@@ -398,12 +308,13 @@ batteryAlert="${batteryAlert:-1}"
 brlapi="$brlapi"
 sounds="$sounds"
 
-# Custom applications
+# Screen lock
+screenlockPinHash="$screenlockPinHash"
+
+# Personal mode
+personalModeEnabled="${personalModeEnabled:-1}"
+personalModeKey="$personalModeKey"
 EOF
-        # Save custom apps with numbered keys
-        for i in "${!customApps[@]}"; do
-            echo "customApp_$i=\"${customApps[$i]}\"" >> "$configFile"
-        done
 
         dialog --title "I38" --msgbox "Configuration saved to $configFile\n\nYou can edit this file manually or delete it to reconfigure from scratch." 0 0
     fi
@@ -429,6 +340,11 @@ write_xinitrc()
 if [[ -f "$HOME/.xinitrc" ]]; then
 yesno "This will overwrite your existing $HOME/.xinitrc file. Do you want to continue?" || exit 0
 fi
+if yesno "Do you want to launch i3 without an isolated D-Bus session? Selecting No will keep the dbus-session-launch wrapper."; then
+    sessionCommand="exec -- i3"
+else
+    sessionCommand="exec dbus-session-launch -- i3"
+fi
 cat << 'EOF' > ~/.xinitrc
 #!/bin/sh
 #
@@ -436,10 +352,11 @@ cat << 'EOF' > ~/.xinitrc
 #
 # Executed by startx (run your window manager from here)
 
-[[ -f ~/.Xresources ]] && xrdb -merge -I$HOME ~/.Xresources
+[[ -f ~/.Xresources ]] && xrdb -merge -I\$HOME ~/.Xresources
 
 if [ -d /etc/X11/xinit/xinitrc.d ]; then
   for f in /etc/X11/xinit/xinitrc.d/*; do
+    # shellcheck disable=SC2154
     [ -x "$f" ] && . "$f"
   done
   unset f
@@ -447,9 +364,8 @@ fi
 
 [ -f /etc/xprofile ] && . /etc/xprofile
 [ -f ~/.xprofile ] && . ~/.xprofile
-
-exec dbus-run-session -- i3
 EOF
+echo "$sessionCommand" >> ~/.xinitrc
 chmod +x ~/.xinitrc
 }
 
@@ -472,8 +388,35 @@ EOF
 exit 0
 }
 
+apply_screenlock_pin() {
+    local pinFile="${i3Path}/.screenpin"
+    local pinValue="$screenlockPinHash"
+
+    if [[ -z "$pinValue" ]]; then
+        rm -f "$pinFile"
+        return 0
+    fi
+
+    printf "%s\n" "$pinValue" > "$pinFile"
+    chmod 600 "$pinFile"
+}
+
 update_scripts() {
+    local existingPinHash=""
+    local pinFile="${i3Path}/.screenpin"
+    if [[ -f "$pinFile" ]]; then
+        read -r existingPinHash < "$pinFile"
+    fi
+    if [[ -z "$existingPinHash" ]] && [[ -f "$configFile" ]]; then
+        # shellcheck source=/dev/null
+        source "$configFile"
+        existingPinHash="$screenlockPinHash"
+    fi
     cp -rv scripts/ "${i3Path}/" | dialog --backtitle "I38" --progressbox "Updating scripts..." -1 -1
+    if [[ -n "$existingPinHash" ]]; then
+        screenlockPinHash="$existingPinHash"
+        apply_screenlock_pin
+    fi
     exit 0
 }
 
@@ -589,132 +532,114 @@ if [[ -z "$volumeJump" ]]; then
 fi
 # Screen Reader
 if [[ -z "$screenReader" ]] || ! command -v "$screenReader" &> /dev/null; then
-    unset programList
+    programList=()
     for i in cthulhu orca ; do
-        if command -v ${i/#-/} &> /dev/null ; then
-            if [ -n "$programList" ]; then
-                programList="$programList $i"
-            else
-                programList="$i"
-            fi
+        if command -v "${i/#-/}" &> /dev/null ; then
+            programList+=("$i")
         fi
     done
-    if [ "$programList" != "${programList// /}" ]; then
-        screenReader="$(menulist ":Screen Reader" $programList)"
+    if [[ ${#programList[@]} -gt 1 ]]; then
+        screenReader="$(menulist ":Screen Reader" "${programList[@]}")"
     else
-        screenReader="${programList/#-/}"
+        screenReader="${programList[0]#-}"
     fi
-    export screenReader="$(command -v $screenReader)"
+    screenReader="$(command -v "$screenReader")"
+    export screenReader
 else
     # Validate and export existing preference
     export screenReader
 fi
 # Email client
 if [[ -z "$emailClient" ]] || ! command -v "$emailClient" &> /dev/null; then
-    unset programList
+    programList=()
     for i in betterbird evolution thunderbird ; do
-        if command -v ${i/#-/} &> /dev/null ; then
-            if [ -n "$programList" ]; then
-                programList="$programList $i"
-            else
-                programList="$i"
-            fi
+        if command -v "${i/#-/}" &> /dev/null ; then
+            programList+=("$i")
         fi
     done
-    if [ "$programList" != "${programList// /}" ]; then
-        emailClient="$(menulist "Email client:" $programList)"
+    if [[ ${#programList[@]} -gt 1 ]]; then
+        emailClient="$(menulist "Email client:" "${programList[@]}")"
     else
-        emailClient="${programList/#-/}"
+        emailClient="${programList[0]#-}"
     fi
-    export emailClient="$(command -v $emailClient)"
+    emailClient="$(command -v "$emailClient")"
+    export emailClient
 else
     # Validate and export existing preference
     export emailClient
 fi
 # Web browser
 if [[ -z "$webBrowser" ]] || ! command -v "$webBrowser" &> /dev/null; then
-    unset programList
+    programList=()
     for i in brave chromium epiphany firefox google-chrome-stable google-chrome-unstable microsoft-edge-stable microsoft-edge-beta microsoft-edge-dev midori seamonkey vivaldi ; do
-        if command -v ${i/#-/} &> /dev/null ; then
-            if [ -n "$programList" ]; then
-                programList="$programList $i"
-            else
-                programList="$i"
-            fi
+        if command -v "${i/#-/}" &> /dev/null ; then
+            programList+=("$i")
         fi
     done
-    if [ "$programList" != "${programList// /}" ]; then
-        webBrowser="$(menulist "Web browser:" $programList)"
+    if [[ ${#programList[@]} -gt 1 ]]; then
+        webBrowser="$(menulist "Web browser:" "${programList[@]}")"
     else
-        webBrowser="${programList/#-/}"
+        webBrowser="${programList[0]#-}"
     fi
-    export webBrowser="$(command -v $webBrowser)"
+    webBrowser="$(command -v "$webBrowser")"
+    export webBrowser
 else
     # Validate and export existing preference
     export webBrowser
 fi
 # Text editor
 if [[ -z "$textEditor" ]] || ! command -v "$textEditor" &> /dev/null; then
-    unset programList
+    programList=()
     for i in emacs geany gedit kate kwrite l3afpad leafpad libreoffice mousepad pluma ; do
-        if hash ${i/#-/} &> /dev/null ; then
-            if [ -n "$programList" ]; then
-                programList="$programList $i"
-            else
-                programList="$i"
-            fi
+        if command -v "${i/#-/}" &> /dev/null ; then
+            programList+=("$i")
         fi
     done
-    if [ "$programList" != "${programList// /}" ]; then
-        textEditor="$(menulist "Text editor:" $programList)"
+    if [[ ${#programList[@]} -gt 1 ]]; then
+        textEditor="$(menulist "Text editor:" "${programList[@]}")"
     else
-        textEditor="${programList/#-/}"
+        textEditor="${programList[0]#-}"
     fi
-    export textEditor="$(command -v $textEditor)"
+    textEditor="$(command -v "$textEditor")"
+    export textEditor
 else
     # Validate and export existing preference
     export textEditor
 fi
 # File browser
 if [[ -z "$fileBrowser" ]] || ! command -v "$fileBrowser" &> /dev/null; then
-    unset programList
+    programList=()
     for i in caja nemo nautilus pcmanfm pcmanfm-qt thunar ; do
-        if hash ${i/#-/} &> /dev/null ; then
-            if [ -n "$programList" ]; then
-                programList="$programList $i"
-            else
-                programList="$i"
-            fi
+        if command -v "${i/#-/}" &> /dev/null ; then
+            programList+=("$i")
         fi
     done
-    if [ "$programList" != "${programList// /}" ]; then
-        fileBrowser="$(menulist "File browser:" $programList)"
+    if [[ ${#programList[@]} -gt 1 ]]; then
+        fileBrowser="$(menulist "File browser:" "${programList[@]}")"
     else
-        fileBrowser="${programList/#-/}"
+        fileBrowser="${programList[0]#-}"
     fi
-    export fileBrowser="$(command -v $fileBrowser)"
+    fileBrowser="$(command -v "$fileBrowser")"
+    export fileBrowser
 else
     # Validate and export existing preference
     export fileBrowser
 fi
 # IRC client
 if [[ -z "$ircClient" ]] || ! command -v "$ircClient" &> /dev/null; then
-    unset programList
+    programList=()
     for i in albikirc Albikirc access-irc ; do
-        if command -v ${i/#-/} &> /dev/null ; then
-            if [ -n "$programList" ]; then
-                programList="$programList $i"
-            else
-                programList="$i"
-            fi
+        if command -v "${i/#-/}" &> /dev/null ; then
+            programList+=("$i")
         fi
     done
-    if [ "$programList" != "${programList// /}" ]; then
-        ircClient="$(menulist "IRC client:" $programList)"
+    if [[ ${#programList[@]} -gt 1 ]]; then
+        ircClient="$(menulist "IRC client:" "${programList[@]}")"
     else
-        ircClient="${programList/#-/}"
+        ircClient="${programList[0]#-}"
     fi
-    export ircClient="$(command -v $ircClient)"
+    ircClient="$(command -v "$ircClient")"
+    export ircClient
 else
     # Validate and export existing preference
     export ircClient
@@ -742,7 +667,7 @@ if [[ -z "$dex" ]]; then
     fi
 fi
 if [[ $dex -eq 0 ]]; then
-    dex -t "${XDG_CONFIG_HOME:-${HOME}/.config}/autostart" -c $(command -v $screenReader)
+    dex -t "${XDG_CONFIG_HOME:-${HOME}/.config}/autostart" -c "$(command -v "$screenReader")"
 fi
 if [[ -z "$batteryAlert" ]]; then
     if command -v acpi &> /dev/null ; then
@@ -767,9 +692,65 @@ if [[ -z "$sounds" ]]; then
         sounds=1
     fi
 fi
-# Custom applications for ratpoison mode
-if [[ ${#customApps[@]} -eq 0 ]]; then
-    addCustomApplication
+if [[ -z "$screenlockPinHash" ]]; then
+    screenlockPinFile="${i3Path}/.screenpin"
+    if [[ -f "$screenlockPinFile" ]]; then
+        read -r screenlockPinHash < "$screenlockPinFile"
+    fi
+fi
+if [[ -z "$screenlockPinHash" ]]; then
+    if yesno "Do you want to enable the I38 screen lock (privacy screen only, not a secure system lock)?"; then
+        while : ; do
+            screenlockPin="$(dialog --title "I38" --clear --passwordbox "Enter a 4-digit PIN to enable screen lock." -1 -1 --stdout)"
+            dialogResult=$?
+            if [[ $dialogResult -ne 0 ]]; then
+                screenlockPinHash=""
+                break
+            fi
+            if [[ ! "$screenlockPin" =~ ^[0-9]{4}$ ]]; then
+                dialog --title "I38" --msgbox "PIN must be exactly 4 digits." -1 -1
+                continue
+            fi
+
+            screenlockPinConfirm="$(dialog --title "I38" --clear --passwordbox "Re-enter the 4-digit PIN to confirm." -1 -1 --stdout)"
+            dialogResult=$?
+            if [[ $dialogResult -ne 0 ]]; then
+                screenlockPinHash=""
+                break
+            fi
+            if [[ "$screenlockPin" != "$screenlockPinConfirm" ]]; then
+                dialog --title "I38" --msgbox "PINs do not match. Please try again." -1 -1
+                continue
+            fi
+
+            screenlockPinHash="$(printf "%s" "$screenlockPin" | sha512sum | awk '{print $1}')"
+            unset screenlockPin screenlockPinConfirm
+            break
+        done
+    fi
+fi
+# Personal mode
+personalModeExists=1
+if personal_mode_exists; then
+    personalModeExists=0
+    personalModeEnabled=0
+fi
+
+if [[ $personalModeExists -ne 0 ]]; then
+    if yesno "Would you like a Personal mode?"; then
+        personalModeEnabled=0
+    else
+        personalModeEnabled=1
+    fi
+
+    if [[ "$personalModeEnabled" -eq 0 ]]; then
+        if [[ -z "$personalModeKey" ]] || [[ "$personalModeKey" == "$escapeKey" ]]; then
+            personalModeKey="$(select_personal_mode_key)"
+        fi
+        if [[ -z "$personalModeKey" ]]; then
+            personalModeEnabled=1
+        fi
+    fi
 fi
 
 # Save configuration if requested (only on first run)
@@ -788,8 +769,10 @@ write_waytray_config
 mkdir -p "${i3Path}"
 # Move scripts into place
 cp -rv scripts/ "${i3Path}/" | dialog --backtitle "I38" --progressbox "Moving scripts into place and writing config..." -1 -1
+apply_screenlock_pin
+update_personal_customizations
 
-cat << EOF > ${i3Path}/config
+cat << EOF > "${i3Path}/config"
 # Generated by I38 (${0##*/}) https://git.stormux.org/storm/I38
 # $(date '+%A, %B %d, %Y at %I:%M%p')
 EOF
@@ -797,13 +780,13 @@ EOF
 # If we are using Sway, we need to load in the system configuration
 # Usually, this is for system specific dBus things that the distro knows how to manage; we should trust their judgment with that
 if [[ $usingSway ]] && [[ -d "${swaySystemIncludesPath}" ]]; then
-    cat << EOF >> ${i3Path}/config
+    cat << EOF >> "${i3Path}/config"
 # Include your distribution Sway configuration files.
 include ${swaySystemIncludesPath}/*
 EOF
 fi
 
-cat << EOF >> ${i3Path}/config
+cat << EOF >> "${i3Path}/config"
 # i3 config file (v4)
 #
 # Please see https://i3wm.org/docs/userguide.html for a complete reference!
@@ -972,18 +955,29 @@ bindsym $mod+Shift+BackSpace mode "default"
 
 EOF
 
+if [[ -n "$screenlockPinHash" ]]; then
+    cat << EOF >> "${i3Path}/config"
+# Screen lock mode (managed by screenlock.sh)
+mode "screenlock" {
+    bindsym Escape nop
+    bindsym Control+g nop
+}
+
+EOF
+fi
+
 # Perform OCR on screen
-echo "bindsym ${mod}+F5 exec ${i3Path}/scripts/ocr.py" >> ${i3Path}/config
+echo "bindsym ${mod}+F5 exec ${i3Path}/scripts/ocr.py" >> "${i3Path}/config"
 # Interrupt speech output
-echo "bindsym ${mod}+Shift+F5 exec spd-say -C" >> ${i3Path}/config
+echo "bindsym ${mod}+Shift+F5 exec spd-say -C" >> "${i3Path}/config"
 
 # Multiple keyboard layouts if requested.
 if [[ ${#kbd[@]} -gt 1 ]]; then
-    echo "bindsym Mod4+space exec ${i3Path}/scripts/keyboard.sh cycle ${kbd[*]}" >> ${i3Path}/config
+    echo "bindsym Mod4+space exec ${i3Path}/scripts/keyboard.sh cycle ${kbd[*]}" >> "${i3Path}/config"
 fi
 
 # Create panel mode
-cat << EOF >> ${i3Path}/config
+cat << EOF >> "${i3Path}/config"
 # Panel mode configuration
 bindsym Control+Mod1+Tab mode "panel"
 mode "panel" {
@@ -1023,9 +1017,13 @@ fi)
     # Detailed battery information bound to Shift+b
     bindsym Shift+b exec --no-startup-id ${i3Path}/scripts/battery_status.sh --detailed, mode "default"
 
-$(if command -v lxsession-logout &> /dev/null ; then
-    echo "# Power options bound to p"
-    echo "bindsym p exec --no-startup-id lxsession-logout, mode \"default\""
+    # Power options bound to p
+    bindsym p exec --no-startup-id ${i3Path}/scripts/power.sh, mode "default"
+
+$(if [[ -n "$screenlockPinHash" ]]; then
+    echo "    # Screen lock (privacy screen only)"
+    echo "    bindsym Control+\$mod+l exec --no-startup-id ${i3Path}/scripts/screenlock.sh, mode \"default\""
+    echo "    "
 fi)
 
     # Exit panel mode without any action
@@ -1036,7 +1034,7 @@ EOF
 
 # Create ratpoison mode if requested.
 if [[ -n "${escapeKey}" ]]; then
-    cat << EOF >> ${i3Path}/config
+    cat << EOF >> "${i3Path}/config"
 # Enter ratpoison mode
 bindsym $escapeKey mode "ratpoison"
 mode "ratpoison" {
@@ -1107,24 +1105,14 @@ bindsym Shift+o exec $(command -v orca) --replace, mode "default"
 bindsym Shift+t exec ${i3Path}/scripts/toggle_screenreader.sh, mode "default"
 $(if [[ $usingSway -eq 0 ]]; then
     echo "# reload the configuration file"
-    echo "bindsym Control+semicolon exec bash -c '$i3msg -t command reload && spd-say -P important -Cw "I38 Configuration reloaded."', mode "default""
+    echo "bindsym Control+semicolon exec bash -c '$i3msg -t command reload && spd-say -P important -Cw \"I38 Configuration reloaded.\"', mode \"default\""
 
 else
         echo "# reload the configuration file"
-        echo "bindsym Control+semicolon exec bash -c '$i3msg -t run_command reload && spd-say -P important -Cw "I38 Configuration reloaded."', mode "default""
+        echo "bindsym Control+semicolon exec bash -c '$i3msg -t run_command reload && spd-say -P important -Cw \"I38 Configuration reloaded.\"', mode \"default\""
         echo "# restart i3 inplace (preserves your layout/session, can be used to upgrade i3)"
-        echo "bindsym Control+Shift+semicolon exec $i3msg -t run_command restart && spd-say -P important -Cw "I3 restarted.", mode "default""
+        echo "bindsym Control+Shift+semicolon exec $i3msg -t run_command restart && spd-say -P important -Cw \"I3 restarted.\", mode \"default\""
 fi)
-# Custom applications
-$(for app in "${customApps[@]}"; do
-    IFS='|' read -r appName appCommand appFlags appKey <<< "$app"
-    echo "# $appName bound to $appKey"
-    if [[ -n "$appFlags" ]]; then
-        echo "bindsym $appKey exec $appCommand $appFlags, mode \"default\""
-    else
-        echo "bindsym $appKey exec $appCommand, mode \"default\""
-    fi
-done)
 # Run dialog with exclamation 
 bindsym Shift+exclam exec ${i3Path}/scripts/run_dialog.sh, mode "default"
 # exit i3 (logs you out of your X session)
@@ -1140,7 +1128,7 @@ EOF
 fi
 
 
-cat << EOF >> ${i3Path}/config
+cat << EOF >> "${i3Path}/config"
 # Auto start section
 $(if [[ $sounds -eq 0 ]]; then
     if [[ $usingSway -eq 0 ]]; then
