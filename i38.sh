@@ -314,6 +314,9 @@ screenlockPinHash="$screenlockPinHash"
 # Personal mode
 personalModeEnabled="${personalModeEnabled:-1}"
 personalModeKey="$personalModeKey"
+
+# WayTray configuration (0=use I38 config, 1=keep user config)
+waytrayUseI38Config="${waytrayUseI38Config:-0}"
 EOF
 
         dialog --title "I38" --msgbox "Configuration saved to $configFile\n\nYou can edit this file manually or delete it to reconfigure from scratch." 0 0
@@ -431,9 +434,16 @@ write_waytray_config() {
 
     mkdir -p "${waytrayConfigDir}"
 
-    # Ask user if config already exists
+    # Ask user if config already exists (unless preference already saved)
     if [[ -f "${waytrayConfig}" ]]; then
-        if ! yesno "Existing waytray configuration detected. Replace with I38's minimal tray-only config?\n\n(Select 'No' to keep your existing waytray configuration with all modules enabled)"; then
+        if [[ -z "$waytrayUseI38Config" ]]; then
+            if yesno "Existing waytray configuration detected. Replace with I38's minimal tray-only config?\n\n(Select 'No' to keep your existing waytray configuration with all modules enabled)"; then
+                waytrayUseI38Config=0
+            else
+                waytrayUseI38Config=1
+            fi
+        fi
+        if [[ $waytrayUseI38Config -ne 0 ]]; then
             return 0  # User wants to keep existing config
         fi
     fi
@@ -1140,6 +1150,10 @@ $(if [[ $sounds -eq 0 ]]; then
     else
         echo "exec_always --no-startup-id ${i3Path}/scripts/sound.py"
     fi
+fi
+# Steam game focus handler (i3 only) - focuses games when they open behind Big Picture
+if [[ $usingSway -ne 0 ]] && command -v steam &> /dev/null; then
+    echo "exec --no-startup-id ${i3Path}/scripts/steam_games.py"
 fi
 # i3 watchdog - monitors i3 responsiveness and auto-recovers from freezes
 if [[ $usingSway -ne 0 ]]; then
