@@ -416,11 +416,31 @@ update_scripts() {
         existingPinHash="$screenlockPinHash"
     fi
     cp -rv scripts/ "${i3Path}/" | dialog --backtitle "I38" --progressbox "Updating scripts..." -1 -1
+    write_desktop_shortcuts_template
     if [[ -n "$existingPinHash" ]]; then
         screenlockPinHash="$existingPinHash"
         apply_screenlock_pin
     fi
     exit 0
+}
+
+write_desktop_shortcuts_template() {
+    local shortcutsFile="${i3Path}/desktop_shortcuts"
+
+    if [[ -f "$shortcutsFile" ]]; then
+        return 0
+    fi
+
+    cat << 'EOF' > "$shortcutsFile"
+# I38 desktop quick-launch shortcuts
+# Format: Pretty Name|/path/to/application --flags-if-any|optional workspace
+# The workspace field is optional. Leave it empty to launch on the current workspace.
+# Lines starting with # and blank lines are ignored.
+#
+# Examples:
+# Firefox|/usr/bin/firefox|9
+# Brave|/usr/bin/brave|
+EOF
 }
 
 write_waytray_config() {
@@ -777,6 +797,7 @@ write_waytray_config
 
 # Create the i3 configuration directory.
 mkdir -p "${i3Path}"
+write_desktop_shortcuts_template
 # Move scripts into place
 cp -rv scripts/ "${i3Path}/" | dialog --backtitle "I38" --progressbox "Moving scripts into place and writing config..." -1 -1
 apply_screenlock_pin
