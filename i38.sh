@@ -1131,6 +1131,8 @@ bindsym Mod1+b exec --no-startup-id ${i3Path}/scripts/battery_status.sh, mode "d
 bindsym g exec ${i3Path}/scripts/game_controller.sh -s, mode "default"
 # AI Assistant bound to a
 bindsym a exec ${i3Path}/scripts/ai.py, mode "default"
+# Toggle desktop audio recording and slideshow video conversion
+bindsym Mod1+Shift+r exec --no-startup-id ${i3Path}/scripts/slideshow_record_toggle.sh, mode "default"
 # Get a list of windows in the current workspace
 bindsym apostrophe exec --no-startup-id ${i3Path}/scripts/window_list.sh, mode "default"
 # Restart Cthulhu
