@@ -16,7 +16,6 @@ An uppercase I looks like a 1, 3 from i3, and 8 because the song [We Are 138](ht
 
 - acpi: [optional] for battery status. It will still work even without this package, but uses it if it is installed. Required for the battery monitor with sound alerts.
 - bc: For the information panel.
-- clipster: clipboard manager
 - dex: [optional] Alternative method for auto starting applications.
 - i3-wm: The i3 window manager.
 - jq: for getting the current workspace
@@ -58,7 +57,6 @@ When using I38 with Sway instead of i3, the following Wayland-native alternative
 - **Not needed on Sway/Wayland** (these are X11-only):
   - xbrlapi: X11 braille helper - not needed on Wayland, BRLTTY works directly
   - x11bell: X11 bell support - Wayland has native alternatives
-  - clipster: X11 clipboard manager - use clipman/wl-clipboard instead
   - xdotool: X11 window manipulation - Sway uses native IPC instead
   - xprop: X11 window properties - Sway uses native IPC instead
   - xrandr: X11 display configuration - use wlr-randr or brightnessctl instead
