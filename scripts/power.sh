@@ -65,18 +65,6 @@ case "$powerAction" in
 esac
 
 try_logout() {
-    if [[ -n "${SWAYSOCK:-}" ]] && command -v swaymsg &> /dev/null; then
-        swaymsg -t command exit &> /dev/null
-        return $?
-    fi
-    if [[ -n "${I3SOCK:-}" ]] && command -v i3-msg &> /dev/null; then
-        i3-msg -t command exit &> /dev/null
-        return $?
-    fi
-    if command -v swaymsg &> /dev/null; then
-        swaymsg -t command exit &> /dev/null
-        return $?
-    fi
     if command -v i3-msg &> /dev/null; then
         i3-msg -t command exit &> /dev/null
         return $?

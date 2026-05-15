@@ -54,8 +54,7 @@ class SystemCommands:
         }
 
         optional_commands = {
-            'xclip': 'Required for clipboard on X11',
-            'wl-paste': 'Required for clipboard on Wayland',
+            'xclip': 'Required for clipboard',
             'tesseract': 'Required for OCR functionality',
         }
 
@@ -1607,18 +1606,11 @@ class AiAssistant(Gtk.Window):
         def analyze_selected_in_thread():
             try:
                 # First, try to get clipboard content (selected text)
-                # Use wl-paste on Wayland, xclip on X11
                 selected_text = ""
-                if os.environ.get('WAYLAND_DISPLAY'):
-                    if SystemCommands.is_command_available('wl-paste'):
-                        clipboard_result = subprocess.run(['wl-paste', '-p'],
-                                                        capture_output=True, text=True, timeout=5)
-                        selected_text = clipboard_result.stdout.strip() if clipboard_result.returncode == 0 else ""
-                else:
-                    if SystemCommands.is_command_available('xclip'):
-                        clipboard_result = subprocess.run(['xclip', '-o', '-selection', 'primary'],
-                                                        capture_output=True, text=True, timeout=5)
-                        selected_text = clipboard_result.stdout.strip() if clipboard_result.returncode == 0 else ""
+                if SystemCommands.is_command_available('xclip'):
+                    clipboard_result = subprocess.run(['xclip', '-o', '-selection', 'primary'],
+                                                    capture_output=True, text=True, timeout=5)
+                    selected_text = clipboard_result.stdout.strip() if clipboard_result.returncode == 0 else ""
 
                 if selected_text:
                     # We have selected text, analyze it

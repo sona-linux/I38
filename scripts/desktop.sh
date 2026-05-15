@@ -20,29 +20,8 @@ trim_whitespace() {
 
 get_shortcuts_file() {
     local configHome="${XDG_CONFIG_HOME:-$HOME/.config}"
-    local candidatePath=
+    local candidatePath="${configHome}/i3/desktop_shortcuts"
 
-    if [[ -n "${SWAYSOCK:-}" ]]; then
-        candidatePath="${configHome}/sway/desktop_shortcuts"
-        if [[ -r "$candidatePath" ]]; then
-            printf '%s\n' "$candidatePath"
-            return 0
-        fi
-    else
-        candidatePath="${configHome}/i3/desktop_shortcuts"
-        if [[ -r "$candidatePath" ]]; then
-            printf '%s\n' "$candidatePath"
-            return 0
-        fi
-    fi
-
-    candidatePath="${configHome}/i3/desktop_shortcuts"
-    if [[ -r "$candidatePath" ]]; then
-        printf '%s\n' "$candidatePath"
-        return 0
-    fi
-
-    candidatePath="${configHome}/sway/desktop_shortcuts"
     if [[ -r "$candidatePath" ]]; then
         printf '%s\n' "$candidatePath"
         return 0
@@ -54,7 +33,6 @@ get_shortcuts_file() {
 build_launch_command() {
     local shortcutCommand="$1"
     local shortcutWorkspace="$2"
-    local wmCommand=
     local workspaceEscaped=
 
     if [[ -z "$shortcutWorkspace" ]]; then
@@ -62,28 +40,18 @@ build_launch_command() {
         return 0
     fi
 
-    if [[ -n "${SWAYSOCK:-}" ]] && command -v swaymsg &> /dev/null; then
-        wmCommand="swaymsg"
-    elif [[ -n "${I3SOCK:-}" ]] && command -v i3-msg &> /dev/null; then
-        wmCommand="i3-msg"
-    elif [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v swaymsg &> /dev/null; then
-        wmCommand="swaymsg"
-    elif command -v i3-msg &> /dev/null; then
-        wmCommand="i3-msg"
-    fi
-
-    if [[ -z "$wmCommand" ]]; then
+    if ! command -v i3-msg &> /dev/null; then
         printf '%s\n' "$shortcutCommand"
         return 0
     fi
 
     if [[ "$shortcutWorkspace" =~ ^[0-9]+$ ]]; then
-        printf '%s workspace number %s && %s\n' "$wmCommand" "$shortcutWorkspace" "$shortcutCommand"
+        printf 'i3-msg workspace number %s && %s\n' "$shortcutWorkspace" "$shortcutCommand"
         return 0
     fi
 
     workspaceEscaped=$(printf '%q' "$shortcutWorkspace")
-    printf '%s workspace %s && %s\n' "$wmCommand" "$workspaceEscaped" "$shortcutCommand"
+    printf 'i3-msg workspace %s && %s\n' "$workspaceEscaped" "$shortcutCommand"
 }
 
 desktopPath="${HOME}/Desktop"

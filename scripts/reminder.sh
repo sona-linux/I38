@@ -42,7 +42,7 @@ add_reminder() {
     done
     info="${info#|#}"
     # Get information for reminder into an array
-    IFS='|' read -a reminder <<< $info
+    IFS='|' read -r -a reminder <<< "$info"
     # Fix time to be 2 digits.
     [[ ${#reminder[3]} -eq 1 ]] && reminder[3]="0${reminder[3]}"
     [[ ${#reminder[4]} -eq 1 ]] && reminder[4]="0${reminder[4]}"
@@ -83,7 +83,7 @@ add_custom_reminder() {
     done
     info="${info#|#}"
     # Get information for reminder into an array
-    IFS='|' read -a reminder <<< $info
+    IFS='|' read -r -a reminder <<< "$info"
     if [[ "${reminder[0]}" != "# " ]]; then
         echo "# ${reminder[0]}" >> ~/.reminders
     fi
@@ -112,7 +112,7 @@ add_daily_reminder() {
     fi
 
     # Get information for reminder into an array
-    IFS='|' read -a reminder <<< $info
+    IFS='|' read -r -a reminder <<< "$info"
 
     # Fix time to be 2 digits.
     [[ ${#reminder[1]} -eq 1 ]] && reminder[1]="0${reminder[1]}"
@@ -153,7 +153,7 @@ add_monthly_reminder() {
     fi
 
     # Get information for reminder into an array
-    IFS='|' read -a reminder <<< $info
+    IFS='|' read -r -a reminder <<< "$info"
 
     # Fix time and date to be 2 digits.
     [[ ${#reminder[2]} -eq 1 ]] && reminder[2]="0${reminder[2]}"
@@ -205,7 +205,7 @@ add_weekly_reminder() {
     fi
 
     # Get information for reminder into an array
-    IFS='|' read -a reminder <<< $info
+    IFS='|' read -r -a reminder <<< "$info"
 
     # Fix time to be 2 digits.
     [[ ${#reminder[9]} -eq 1 ]] && reminder[9]="0${reminder[9]}"
@@ -272,27 +272,28 @@ view_reminders() {
     done
                                                                                                                                                                           
     # Display the reminders
-    reminder="$(yad --list --title "I38 - Reminders" --text "Current reminders:" \
+    selectedReminder="$(yad --list --title "I38 - Reminders" --text "Current reminders:" \
         --column "Reminder" "${yadMenu[@]}" \
         --button="Close!gtk-ok:1" --button="Delete!gtk-delete:0" --response=1)"
-        if [[ $? -ne 0 ]]; then
+        yadResult=$?
+        if [[ $yadResult -ne 0 ]]; then
             return
         fi
-        if [[ "${reminder:0:1}" == "#" ]]; then
+        if [[ "${selectedReminder:0:1}" == "#" ]]; then
             error "Please select the actual reminder to be deleted, anything starting with # is only a comment. Nothing changed."
             return
         fi
         # Remove the | from the end of reminder
-        reminder="${reminder%|}"
+        selectedReminder="${selectedReminder%|}"
         # Find the index to remove from lines.
         for i in "${!yadMenu[@]}" ; do
-        if [[ "${yadMenu[i]}" == "${reminder}" ]]; then
+        if [[ "${yadMenu[i]}" == "${selectedReminder}" ]]; then
         # Delete selected reminder and possible preceeding comment.
         commentIndex=$((i - 1))
         if [[ "${lines[commentIndex]:0:1}" == "#" ]]; then
-            unset lines[$commentIndex]
+            unset "lines[$commentIndex]"
         fi
-        unset lines[$i]
+        unset "lines[$i]"
         message "Reminder deleted."
         printf "%s\n" "${lines[@]}" > ~/.reminders
         fi
@@ -330,11 +331,7 @@ if [[ $# -ne 0 ]]; then
         url="${url%[[:space:].?!]}"
     fi
     if [[ "${#url}" -gt 3 ]]; then
-        # Copy URL to clipboard using appropriate tool
-        if [[ -n "${WAYLAND_DISPLAY}" ]] && command -v wl-copy &> /dev/null; then
-            echo "${url}" | wl-copy
-            notify-send --hint=int:transient:1 -t 500 -r 38 "${notification} The URL has been copied to the clipboard."
-        elif command -v xclip &> /dev/null; then
+        if command -v xclip &> /dev/null; then
             echo "${url}" | xclip -selection clipboard
             notify-send --hint=int:transient:1 -t 500 -r 38 "${notification} The URL has been copied to the clipboard."
         else
@@ -347,7 +344,7 @@ if [[ $# -ne 0 ]]; then
 fi
 
 while : ; do
-    action=$(yad --title "I38 - Reminders" --form \
+    yad --title "I38 - Reminders" --form \
         --button="_View Today's Reminders!gtk-info":3 \
         --button="_View All Reminders!gtk-info":4 \
         --button="_Add Reminder!gtk-edit":0 \
@@ -356,9 +353,10 @@ while : ; do
         --button="Add Monthly Reminder!gtk-edit":6 \
         --button="Add Custom Reminder!gtk-edit":7 \
         --button="Close!gtk-cancel":1 \
-        --separator="")
+        --separator=""
+    yadResult=$?
                                                                                                                                                                           
-    case $? in
+    case $yadResult in
         0)
             # Single reminder
             add_reminder

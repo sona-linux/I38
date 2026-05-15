@@ -11,18 +11,11 @@
 # You should have received a copy of the GNU General Public License along with I38. If not, see <https://www.gnu.org/licenses/>.
 
 
-path="$(readlink -f $0)"
+path="$(readlink -f "$0")"
 path="${path%/*/*}"
-path="${path##*/}"
-if [[ "$path" == "i3" ]]; then
-    workSpace="$(i3-msg -t get_workspaces \
-        | jq '.[] | select(.focused==true).name' \
-        | cut -d"\"" -f2)"
-else
-    workSpace="$(swaymsg -t get_workspaces \
-        | jq '.[] | select(.focused==true).name' \
-        | cut -d"\"" -f2)"
-fi
+workSpace="$(i3-msg -t get_workspaces \
+    | jq '.[] | select(.focused==true).name' \
+    | cut -d"\"" -f2)"
 left=9
 right=0
 msg="Workspace ${workSpace}"
@@ -41,9 +34,9 @@ else
         right=9
     elif [[ ${workSpace} -gt 5 ]]; then
         right=9
-        ((left-=${workSpace}))
+        ((left-=workSpace))
     else
-        ((right+=${workSpace}))
+        ((right+=workSpace))
     fi
 fi
 play -nqV0 synth pi fade 0 .25 .15 pad 0 1 reverb overdrive riaa norm -8 speed 1 remix v0.${left} v0.${right} &
