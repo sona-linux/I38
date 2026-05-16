@@ -14,6 +14,8 @@
 i3Path="${XDG_CONFIG_HOME:-$HOME/.config}/i3"
 i3msg="i3-msg"
 configFile="${PWD}/I38_preferences.conf"
+i38VersionFile="${i3Path}/i38-version"
+i38CheckoutPath="${PWD}"
 
 # Dialog accessibility
 export DIALOGOPTS='--no-lines --visit-items'
@@ -449,6 +451,7 @@ update_scripts() {
         existingPinHash="$screenlockPinHash"
     fi
     cp -rv scripts/ "${i3Path}/" | dialog --backtitle "I38" --progressbox "Updating scripts..." -1 -1
+    write_i38_version
     write_desktop_shortcuts_template
     if [[ -n "$existingPinHash" ]]; then
         screenlockPinHash="$existingPinHash"
@@ -519,6 +522,22 @@ timeout_ms = 5000
 EOF
 
     return 0
+}
+
+i38_current_commit() {
+    if ! command -v git &> /dev/null; then
+        return 1
+    fi
+    git -C "$PWD" rev-parse --verify HEAD 2> /dev/null
+}
+
+write_i38_version() {
+    mkdir -p "${i3Path}"
+    if i38Commit="$(i38_current_commit)"; then
+        printf '%s\n' "$i38Commit" > "$i38VersionFile"
+    else
+        rm -f "$i38VersionFile"
+    fi
 }
 
 
@@ -859,6 +878,7 @@ write_waytray_config
 
 # Create the i3 configuration directory.
 mkdir -p "${i3Path}"
+write_i38_version
 write_desktop_shortcuts_template
 # Move scripts into place
 cp -rv scripts/ "${i3Path}/" | dialog --backtitle "I38" --progressbox "Moving scripts into place and writing config..." -1 -1
@@ -1254,6 +1274,7 @@ if command -v waytray-daemon &> /dev/null ; then
 fi
 echo "exec_always --no-startup-id ${i3Path}/scripts/i38-clipboard.py --daemon"
 echo "exec_always --no-startup-id ${i3Path}/scripts/desktop.sh"
+echo "exec --no-startup-id ${i3Path}/scripts/i38-update-check.sh"
 if [[ $dex -eq 0 ]]; then
     echo '# Start XDG autostart .desktop files using dex. See also'
     echo '# https://wiki.archlinux.org/index.php/XDG_Autostart'
@@ -1474,7 +1495,8 @@ sed -i -e "s|BROWSER|${webBrowser}|g" \
     -e "s|SCREENREADER|${screenReader}|g" \
     -e "s|RATPOISONKEY|${escapeKey}|g" \
     -e "s|TEXTEDITOR|${textEditor}|g" \
-    -e "s|FILEBROWSER|${fileBrowser}|g" "${i3Path}/I38.html"
+    -e "s|FILEBROWSER|${fileBrowser}|g" \
+    -e "s|I38CHECKOUTPATH|${i38CheckoutPath}|g" "${i3Path}/I38.html"
 
 # Create the firstrun file
 touch "${i3Path}/firstrun"
