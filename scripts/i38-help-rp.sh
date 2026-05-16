@@ -14,6 +14,7 @@ configPath="$(readlink -f "$0")"
 configPath="${configPath%/*/*}"
 
 if [[ -f "${configPath}/config" ]]; then
+    # shellcheck disable=SC2016
     mod="$(grep 'set $mod ' "${configPath}/config" | cut -d ' ' -f3)"
     mod="${mod//Mod1/Alt}"
     mod="${mod//Mod4/Super}"
@@ -31,10 +32,10 @@ else
 fi
 
 for i in "${!helpText[@]}" ; do
-    helpText[$i]="${helpText[$i]//${configPath}\/scripts\//}"
-    helpText[$i]="${helpText[$i]/.sh/}"
-    helpText[$i]="${helpText[$i]/, exec announce*/$'\n'}"
-    helpText[$i]="${helpText[$i]/, exec spd-say*/$'\n'}"
+    helpText[i]="${helpText[i]//${configPath}\/scripts\//}"
+    helpText[i]="${helpText[i]/.sh/}"
+    helpText[i]="${helpText[i]/, exec announce*/$'\n'}"
+    helpText[i]="${helpText[i]/, exec spd-say*/$'\n'}"
 done
 
 header="Ratpoison Mode Keybindings\n\nEnter ratpoison mode with your configured escape key, then use these shortcuts:\n\n"

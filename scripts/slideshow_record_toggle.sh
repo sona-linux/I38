@@ -7,7 +7,6 @@ lockDir="/tmp/i38SlideshowRecord.lock"
 audioPrefix="/tmp/i38SlideshowRecord"
 videosDir="${HOME}/Videos"
 progressTitle="I38"
-audioServer=""
 defaultSink=""
 sourceMonitor=""
 micSource=""
@@ -67,11 +66,7 @@ verify_pulse_monitor() {
     fi
 
     serverName="$(pactl info 2>/dev/null | awk -F': ' '/Server Name/ {print $2; exit}')"
-    if [[ "$serverName" =~ [Pp]ipe[Ww]ire ]]; then
-        audioServer="pipewire"
-    elif [[ "$serverName" =~ [Pp]ulse[Aa]udio ]]; then
-        audioServer="pulseaudio"
-    else
+    if [[ ! "$serverName" =~ [Pp]ipe[Ww]ire ]] && [[ ! "$serverName" =~ [Pp]ulse[Aa]udio ]]; then
         show_error_dialog "Unsupported audio server: ${serverName:-unknown}"
         exit 1
     fi

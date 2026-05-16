@@ -12,12 +12,12 @@
                                                                                                                                                                           
  
 write_history(){
-oldHistory="$(grep -v "$txt" "${historyPath}/.history" | head -n 49)"
-echo -e "$txt\n$oldHistory" | sed 's/^$//g' > "${historyPath}/.history"
+oldHistory="$(grep -Fvx -- "$txt" "${historyPath}/.history" | head -n 49)"
+printf '%s\n%s\n' "$txt" "$oldHistory" | sed 's/^$//g' > "${historyPath}/.history"
 }
 
 
-historyPath="$(readlink -f $0)"
+historyPath="$(readlink -f "$0")"
 historyPath="${historyPath%/*}"
 if ! [[ -d "$historyPath" ]]; then
     mkdir -p "$historyPath"
@@ -32,12 +32,12 @@ if [[ -z "$txt" ]]; then
     exit 0
 fi
 if [[ "$txt" =~ ^ftp://|^http://|^https://|^www.* ]]; then
-    xdg-open $txt
+    xdg-open "$txt"
     write_history
     exit 0
 fi
 if [[ "$txt" =~ ^mailto://.* ]]; then
-    xdg-email $txt
+    xdg-email "$txt"
     write_history
     exit 0
 fi
@@ -47,9 +47,9 @@ if [[ "$txt" =~ ^man://.* ]]; then
     exit 0
 fi
 if command -v "$(echo "$txt" | cut -d " " -f1)" &> /dev/null ; then
-    eval $txt&
+    eval "$txt" &
 else
-    xdg-open $txt&
+    xdg-open "$txt" &
 fi
 write_history
 exit 0

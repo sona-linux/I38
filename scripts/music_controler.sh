@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # This file is part of I38.
                                                                                                                                                                           
@@ -12,7 +12,7 @@
                                                                                                                                                                           
  
 run_command() {
-    playerctl -p '%any,chromium,firefox' $1
+    playerctl -p '%any,chromium,firefox' "$1"
     sleep 0.25
 }
 

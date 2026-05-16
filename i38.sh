@@ -406,15 +406,25 @@ chmod +x ~/.xinitrc
 }
 
 write_xprofile() {
-if [[ -f "$HOME/.xprofile" ]]; then
-if ! yesno "Would you like to add accessibility variables to your $HOME/.xprofile? Without these, accessibility will be limited or may not work at all. Do you want to continue?"; then
-exit 0
+local xprofilePath="$HOME/.xprofile"
+
+if [[ -f "$xprofilePath" ]]; then
+    if ! yesno "Would you like to add accessibility variables to your $xprofilePath? Without these, accessibility will be limited or may not work at all. Do you want to continue?"; then
+        exit 0
+    fi
 fi
-fi
-cat << 'EOF' > ~/.xprofile
+
+I38_XPROFILE_PATH="$xprofilePath" python3 - << 'PY'
+import os
+from pathlib import Path
+
+xprofile_path = Path(os.environ["I38_XPROFILE_PATH"])
+start_marker = "# I38 accessibility variables start"
+end_marker = "# I38 accessibility variables end"
+block = """\
+{start}
 export XDG_CURRENT_DESKTOP=i3
 export XDG_SESSION_DESKTOP=i3
-# Accessibility variables
 export ACCESSIBILITY_ENABLED=1
 export CHROME_FLAGS="--force-renderer-accessibility"
 export GTK_MODULES=gail:atk-bridge
@@ -422,7 +432,32 @@ export GNOME_ACCESSIBILITY=1
 export QT_ACCESSIBILITY=1
 export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
 export SAL_USE_VCLPLUGIN=gtk3
-EOF
+{end}
+""".format(start=start_marker, end=end_marker)
+
+content = ""
+if xprofile_path.exists():
+    content = xprofile_path.read_text(encoding="utf-8")
+
+lines = content.splitlines()
+output = []
+in_i38_block = False
+for line in lines:
+    if line == start_marker:
+        in_i38_block = True
+        continue
+    if line == end_marker:
+        in_i38_block = False
+        continue
+    if not in_i38_block:
+        output.append(line)
+
+new_content = "\n".join(output).rstrip()
+if new_content:
+    new_content += "\n\n"
+new_content += block
+xprofile_path.write_text(new_content, encoding="utf-8")
+PY
 exit 0
 }
 
@@ -1331,6 +1366,14 @@ screenReader="${screenReader##*/}"
 textEditor="${textEditor##*/}"
 fileBrowser="${fileBrowser##*/}"
 ircClient="${ircClient##*/}"
+webBrowserHelp="${webBrowser:-no web browser was configured}"
+screenReaderHelp="${screenReader:-no screen reader was configured}"
+textEditorHelp="${textEditor:-no text editor was configured}"
+if [[ -n "$fileBrowser" ]]; then
+    fileBrowserHelp="I38 uses ${fileBrowser} for file management. Launch it in Ratpoison mode with the \`f\` key."
+else
+    fileBrowserHelp="No file manager was configured when this help file was generated."
+fi
 
 # Extract and categorize top-level keybindings for documentation
 # Generate HTML directly since we're inserting into an already-converted HTML file
@@ -1490,13 +1533,34 @@ awk '
 rm -f "${i3Path}/toplevel_temp.txt"
 
 # Customize the html file to the user's choices.
-sed -i -e "s|BROWSER|${webBrowser}|g" \
-    -e "s|MODKEY|${mod}|g" \
-    -e "s|SCREENREADER|${screenReader}|g" \
-    -e "s|RATPOISONKEY|${escapeKey}|g" \
-    -e "s|TEXTEDITOR|${textEditor}|g" \
-    -e "s|FILEBROWSER|${fileBrowser}|g" \
-    -e "s|I38CHECKOUTPATH|${i38CheckoutPath}|g" "${i3Path}/I38.html"
+I38_HELP_WEBBROWSER="$webBrowserHelp" \
+I38_HELP_MODKEY="$mod" \
+I38_HELP_SCREENREADER="$screenReaderHelp" \
+I38_HELP_RATPOISONKEY="$escapeKey" \
+I38_HELP_TEXTEDITOR="$textEditorHelp" \
+I38_HELP_FILEBROWSERHELP="$fileBrowserHelp" \
+I38_HELP_CHECKOUTPATH="$i38CheckoutPath" \
+python3 - "${i3Path}/I38.html" << 'PY'
+import os
+import sys
+from pathlib import Path
+
+html_path = Path(sys.argv[1])
+replacements = {
+    "@WEBBROWSER@": os.environ["I38_HELP_WEBBROWSER"],
+    "@MODKEY@": os.environ["I38_HELP_MODKEY"],
+    "@SCREENREADER@": os.environ["I38_HELP_SCREENREADER"],
+    "@RATPOISONKEY@": os.environ["I38_HELP_RATPOISONKEY"],
+    "@TEXTEDITOR@": os.environ["I38_HELP_TEXTEDITOR"],
+    "@FILEBROWSERHELP@": os.environ["I38_HELP_FILEBROWSERHELP"],
+    "@I38CHECKOUTPATH@": os.environ["I38_HELP_CHECKOUTPATH"],
+}
+
+content = html_path.read_text(encoding="utf-8")
+for placeholder, value in replacements.items():
+    content = content.replace(placeholder, value)
+html_path.write_text(content, encoding="utf-8")
+PY
 
 # Create the firstrun file
 touch "${i3Path}/firstrun"

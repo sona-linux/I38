@@ -15,9 +15,11 @@ configPath="$(readlink -f "$0")"
 configPath="${configPath%/*/*}"
 
 if [[ -f "${configPath}/config" ]]; then
+    # shellcheck disable=SC2016
     mod="$(grep 'set $mod ' "${configPath}/config" | cut -d ' ' -f3)"
     mod="${mod//Mod1/Alt}"
     mod="${mod//Mod4/Super}"
+    # shellcheck disable=SC2016
     mapfile helpText < <(sed -e '/set \($mod\|mod\)/d' \
         -e '/set $ws/d' \
         -e 's/bindsym/Key:/g' \
@@ -31,10 +33,10 @@ else
     exit 1
 fi
 for i in "${!helpText[@]}" ; do
-    helpText[$i]="${helpText[$i]//${configPath}\/scripts\//}"
-    helpText[$i]="${helpText[$i]/.sh/}"
-    helpText[$i]="${helpText[$i]/, exec announce*/$'\n'}"
-    helpText[$i]="${helpText[$i]/, exec spd-say*/$'\n'}"
+    helpText[i]="${helpText[i]//${configPath}\/scripts\//}"
+    helpText[i]="${helpText[i]/.sh/}"
+    helpText[i]="${helpText[i]/, exec announce*/$'\n'}"
+    helpText[i]="${helpText[i]/, exec spd-say*/$'\n'}"
 done
 helpText+=("End of text. Please press Control+Home to jump to the beginning of this document.")
 echo -e "${helpText[@]}" | yad --text-info --show-cursor --title "I38 help" --button "Close:0" --listen

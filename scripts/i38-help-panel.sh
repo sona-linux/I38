@@ -14,6 +14,7 @@ configPath="$(readlink -f "$0")"
 configPath="${configPath%/*/*}"
 
 if [[ -f "${configPath}/config" ]]; then
+    # shellcheck disable=SC2016
     mod="$(grep 'set $mod ' "${configPath}/config" | cut -d ' ' -f3)"
     mod="${mod//Mod1/Alt}"
     mod="${mod//Mod4/Super}"
@@ -30,9 +31,9 @@ else
 fi
 
 for i in "${!helpText[@]}" ; do
-    helpText[$i]="${helpText[$i]//${configPath}\/scripts\//}"
-    helpText[$i]="${helpText[$i]/.sh/}"
-    helpText[$i]="${helpText[$i]/.py/}"
+    helpText[i]="${helpText[i]//${configPath}\/scripts\//}"
+    helpText[i]="${helpText[i]/.sh/}"
+    helpText[i]="${helpText[i]/.py/}"
 done
 
 header="Panel Mode Keybindings\n\nPress Control+Alt+Tab to enter panel mode, then use these shortcuts:\n\n"

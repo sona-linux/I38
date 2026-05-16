@@ -14,24 +14,32 @@ An uppercase I looks like a 1, 3 from i3, and 8 because the song [We Are 138](ht
 
 ## Requirements
 
+Required for the setup script and generated I38 configuration:
+
+- dialog: For terminal setup prompts.
+- i3-wm: The i3 window manager.
+- jq: For reading i3 state.
+- pandoc or markdown: To generate html files.
+- python-i3ipc: For i3 integration scripts.
+- yad: For screen reader accessible dialogs.
+- xdotool: For X11 window interaction.
+
+Optional features use these packages when installed:
+
 - acpi: [optional] for battery status. It will still work even without this package, but uses it if it is installed. Required for the battery monitor with sound alerts.
 - bc: For the information panel.
 - dex: [optional] Alternative method for auto starting applications.
-- i3-wm: The i3 window manager.
-- jq: for getting the current workspace
 - libnotify: For sending notifications
 - magic-wormhole: [optional] for file sharing with magic-wormhole GUI
 - notification-daemon: To handle notifications
 - pamixer: for the mute-unmute script
-- pandoc or markdown: To generate html files.
 - pcmanfm: [optional] Graphical file manager.
 - playerctl: music controls
 - python-gobject: for applications menu.
-- python-i3ipc: for sounds etc.
 - python-pillow: For OCR
 - python-pytesseract: For OCR
 - remind: [optional] For reminder notifications, Requires notify-daemon and notify-send for automatic reminders.
-scrot: For OCR
+- scrot: For OCR
 - sox: for sounds.
 - tesseract: For OCR
 - xprintidle: [optional] For screen lock autolock on X11/i3
@@ -42,31 +50,6 @@ scrot: For OCR
 - xclip: Clipboard support
 - xfce4-notifyd: For sending notifications. Replaces notification-daemon
 - xorg-setxkbmap: [optional] for multiple keyboard layouts
-- yad: For screen reader accessible dialogs
-
-### Sway/Wayland Specific Dependencies
-
-When using I38 with Sway instead of i3, the following Wayland-native alternatives are recommended for optimal compatibility. I38 will automatically detect and use these when running with the `-s` flag:
-
-- **Recommended (Wayland-native)**:
-  - mako: Wayland-native notification daemon (preferred over xfce4-notifyd)
-  - wl-clipboard: Wayland clipboard utilities (provides wl-copy and wl-paste)
-  - clipman: Wayland clipboard manager (works with wl-clipboard)
-  - wlr-randr: [optional] Wayland display configuration tool for screen brightness control
-  - brightnessctl: [optional] Alternative brightness control tool for Sway
-
-- **Not needed on Sway/Wayland** (these are X11-only):
-  - xbrlapi: X11 braille helper - not needed on Wayland, BRLTTY works directly
-  - x11bell: X11 bell support - Wayland has native alternatives
-  - xdotool: X11 window manipulation - Sway uses native IPC instead
-  - xprop: X11 window properties - Sway uses native IPC instead
-  - xrandr: X11 display configuration - use wlr-randr or brightnessctl instead
-  - setxkbmap: X11 keyboard layout - Sway uses native input configuration
-
-- **Works on both** (via XWayland fallback if Wayland-native not available):
-  - xfce4-notifyd: Works via XWayland, but mako is preferred for native Wayland support
-
-**Note**: On Sway, keyboard layouts must be configured in the Sway config file (`~/.config/sway/config`) using the `input` block. The keyboard.sh script will cycle through configured layouts but cannot set layouts directly like on X11.
 
 ### AI Assistant (Optional)
 - python-requests: For Ollama integration
