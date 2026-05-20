@@ -15,6 +15,24 @@ scriptPath="$(readlink -f "$0")"
 scriptDir="${scriptPath%/*}"
 i3Path="${scriptDir%/scripts}"
 pinFile="${i3Path}/.screenpin"
+runtimeDir="${XDG_RUNTIME_DIR:-/tmp}"
+lockDir="${runtimeDir}/i38-screenlock"
+
+if [[ -d "$lockDir" ]]; then
+    if [[ -f "${lockDir}/pid" ]]; then
+        read -r existingPid < "${lockDir}/pid"
+        if [[ "$existingPid" =~ ^[0-9]+$ ]] && kill -0 "$existingPid" 2> /dev/null; then
+            exit 0
+        fi
+    fi
+    rm -rf "$lockDir"
+fi
+
+if ! mkdir "$lockDir" 2> /dev/null; then
+    exit 0
+fi
+printf "%s\n" "$$" > "${lockDir}/pid"
+trap 'rm -rf "$lockDir"' EXIT
 
 if [[ -f "$pinFile" ]]; then
     read -r screenlockPinHash < "$pinFile"

@@ -50,6 +50,7 @@ Optional features use these packages when installed:
 - xclip: Clipboard support
 - xfce4-notifyd: For sending notifications. Replaces notification-daemon
 - xorg-setxkbmap: [optional] for multiple keyboard layouts
+- xzoom: [optional] lightweight X11 magnifier bound by I38 when installed
 
 ### AI Assistant (Optional)
 - python-requests: For Ollama integration
@@ -65,6 +66,8 @@ Optional features use these packages when installed:
 I38 will try to detect your browser, file manager, and text editor and present you with a list of options to bind to their launch keys. It will also create bindings for pidgin and mumble if they are installed. Additionally, you can now add custom applications with your own keybindings during the setup process. To use the bindings, press your ratpoison mode key which is set when you run the i38.sh script. Next, press the binding for the application you want; w for web browser, e for text editor, f for file manager, m for mumble, etc. To learn all the bindings, find and read the mode ratpoison section of ~/.config/i3/config or use the help binding key, alt or super depending on your settings with Shift+F1.
 
 Ratpoison mode is now enabled by default for better accessibility and ease of use.
+
+During setup, the screen reader picker includes Cthulhu, Orca, and None. If no supported screen reader is installed, I38 assumes None and skips screen-reader startup. Setup also asks for the generated i3 window-title font size, defaulting to 12. I38 applies a larger mouse cursor size at startup when xrdb is available. If xzoom is installed when the i3 config is generated, I38 binds it as a lightweight magnifier. I38 also includes a keybinding to move the mouse pointer to the center of the focused window.
 
 ## GTK Application Sound Themes (Optional)
 
