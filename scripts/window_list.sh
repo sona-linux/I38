@@ -20,7 +20,7 @@ for con in i3.get_tree():
     if con.window and con.parent.type != "dockarea":
         print(con.window)
         print(con.name)')
-id="$(yad --title "I38" --list --separator "" --column "id" --column "Select Window" --hide-column 1 --print-column 1 "${windowList[@]}")"
+id="$(yad --title "I38" --list --separator "" --column "id" --column "Select Window" --hide-column 1 --print-column 1 --search-column 2 "${windowList[@]}")"
 if [[ -z "${id}" ]]; then
     exit 0
 fi
