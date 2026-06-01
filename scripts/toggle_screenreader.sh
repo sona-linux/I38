@@ -97,7 +97,7 @@ if [ -n "$result" ]; then
     if [ "$selectedReader" = "orca" ]; then
         orca &
     else
-        cthulhu &
+        ORC_CODE=backup cthulhu &
     fi
 fi
 

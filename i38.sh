@@ -21,13 +21,22 @@ i38CheckoutPath="${PWD}"
 export DIALOGOPTS='--no-lines --visit-items'
 
 # Check to make sure minimum requirements are installed.
-for i in dialog jq yad xdotool ; do
+declare -a missing=()
+for i in dialog jq python3 rsync yad xdotool ; do
     if ! command -v "$i" &> /dev/null ; then
         missing+=("$i")
     fi
 done
-if ! python3 -c 'import i3ipc' &> /dev/null ; then
-    missing+=("python-i3ipc")
+if ! command -v xdg-open &> /dev/null ; then
+    missing+=("xdg-utils")
+fi
+if command -v python3 &> /dev/null ; then
+    if ! python3 -c 'import i3ipc' &> /dev/null ; then
+        missing+=("python-i3ipc")
+    fi
+    if ! python3 -c 'import gi; gi.require_version("Atk", "1.0"); gi.require_version("Gdk", "3.0"); gi.require_version("Gio", "2.0"); gi.require_version("GLib", "2.0"); gi.require_version("Gtk", "3.0"); from gi.repository import Atk, Gdk, Gio, GLib, Gtk' &> /dev/null ; then
+        missing+=("python-gobject")
+    fi
 fi
 if [[ ${#missing[@]} -gt 0 ]]; then
     echo "Please install the following packages and run this script again:"
@@ -286,9 +295,19 @@ terminal_command() {
     local terminalName="${terminalPath##*/}"
 
     if [[ "$terminalName" == "xterm" ]]; then
-        printf '%s -T "I38 terminal" -e "fenrir -x"' "$terminalPath"
+        printf '%s -T "I38 terminal" -e "env ORC_CODE=backup fenrir -x"' "$terminalPath"
     else
         printf '%s' "$terminalPath"
+    fi
+}
+
+screen_reader_command() {
+    local screenReaderPath="$1"
+
+    if [[ "${screenReaderPath##*/}" == "cthulhu" ]]; then
+        printf 'env ORC_CODE=backup %s' "$screenReaderPath"
+    else
+        printf '%s' "$screenReaderPath"
     fi
 }
 
@@ -476,6 +495,21 @@ apply_screenlock_pin() {
     chmod 600 "$pinFile"
 }
 
+copy_scripts() {
+    mkdir -p "${i3Path}/scripts"
+    rsync -rv \
+        --exclude='__pycache__/' \
+        --exclude='*.pyc' \
+        --exclude='*.pyo' \
+        --exclude='*.pyd' \
+        scripts/ "${i3Path}/scripts/"
+    find "${i3Path}/scripts" -type f \
+        \( -name '*.pyc' -o -name '*.pyo' -o -name '*.pyd' \) \
+        -delete
+    find "${i3Path}/scripts" -depth -type d -name '__pycache__' \
+        -exec rm -rf -- {} +
+}
+
 update_scripts() {
     local existingPinHash=""
     local pinFile="${i3Path}/.screenpin"
@@ -487,7 +521,7 @@ update_scripts() {
         source "$configFile"
         existingPinHash="$screenlockPinHash"
     fi
-    cp -rv scripts/ "${i3Path}/" | dialog --backtitle "I38" --progressbox "Updating scripts..." -1 -1
+    copy_scripts | dialog --backtitle "I38" --progressbox "Updating scripts..." -1 -1
     write_i38_version
     write_desktop_shortcuts_template
     if [[ -n "$existingPinHash" ]]; then
@@ -827,7 +861,7 @@ if [[ -z "$dex" ]]; then
     fi
 fi
 if [[ $dex -eq 0 ]] && [[ "$screenReader" != "none" ]] && [[ -n "$screenReader" ]]; then
-    dex -t "${XDG_CONFIG_HOME:-${HOME}/.config}/autostart" -c "$(command -v "$screenReader")"
+    dex -t "${XDG_CONFIG_HOME:-${HOME}/.config}/autostart" -c "$(screen_reader_command "$screenReader")"
 fi
 if [[ -z "$batteryAlert" ]]; then
     if command -v acpi &> /dev/null ; then
@@ -937,6 +971,7 @@ if [[ $configLoaded -eq 0 || $configChanged -eq 1 ]]; then
 fi
 
 terminalExec="$(terminal_command "$terminalEmulator")"
+screenReaderExec="$(screen_reader_command "$screenReader")"
 
 if [[ -d "${i3Path}" ]]; then
     yesno "This will replace your existing configuration at ${i3Path}. Do you want to continue?" || exit 0
@@ -951,7 +986,7 @@ write_i38_version
 write_desktop_shortcuts_template
 write_i38_xresources
 # Move scripts into place
-cp -rv scripts/ "${i3Path}/" | dialog --backtitle "I38" --progressbox "Moving scripts into place and writing config..." -1 -1
+copy_scripts | dialog --backtitle "I38" --progressbox "Moving scripts into place and writing config..." -1 -1
 apply_screenlock_pin
 update_personal_customizations
 
@@ -989,7 +1024,7 @@ for_window [class="Wine"] floating enable
 bindsym \$mod+Shift+F1 exec $webBrowser ${i3Path}/I38.html
 
 # Run dialog
-bindsym \$mod+F2 exec ${i3Path}/scripts/run_dialog.sh
+bindsym \$mod+F2 exec ${i3Path}/scripts/run_dialog.py
 
 # Bookmarks dialog
 bindsym \$mod+Control+b exec ${i3Path}/scripts/bookmarks.sh
@@ -1287,7 +1322,7 @@ bindsym Mod1+Shift+r exec --no-startup-id ${i3Path}/scripts/slideshow_record_tog
 bindsym apostrophe exec --no-startup-id ${i3Path}/scripts/window_list.sh, mode "default"
 $(if command -v cthulhu &> /dev/null; then
     echo "# Restart Cthulhu"
-    echo "bindsym Shift+c exec $(command -v cthulhu) --replace, mode \"default\""
+    echo "bindsym Shift+c exec env ORC_CODE=backup $(command -v cthulhu) --replace, mode \"default\""
 fi)
 $(if command -v orca &> /dev/null; then
     echo "# Restart Orca"
@@ -1302,7 +1337,7 @@ bindsym Control+semicolon exec bash -c '$i3msg -t run_command reload && spd-say 
 # restart i3 inplace (preserves your layout/session, can be used to upgrade i3)
 bindsym Control+Shift+semicolon exec $i3msg -t run_command restart && spd-say -P important -Cw "I3 restarted.", mode "default"
 # Run dialog with exclamation 
-bindsym Shift+exclam exec ${i3Path}/scripts/run_dialog.sh, mode "default"
+bindsym Shift+exclam exec ${i3Path}/scripts/run_dialog.py, mode "default"
 # exit i3 (logs you out of your X session)
 bindsym \$mod+q exec bash -c 'yad --image "dialog-question" --title "I38" --button=yes:0 --button=no:1 --text "You pressed the exit shortcut. Do you really want to exit i3? This will end your X session." && $i3msg -t run_command exit'
 bindsym Control+\$mod+q exec bash -c 'yad --image "dialog-question" --title "I38" --button=yes:0 --button=no:1 --text "You pressed the exit shortcut. Do you really want to exit i3? This will end your X session." && $i3msg -t run_command exit'
@@ -1375,7 +1410,7 @@ else
         echo 'exec --no-startup-id x11bell play -nqV0 synth .1 sq norm -12'
     fi
     if [[ "$screenReader" != "none" ]] && [[ -n "$screenReader" ]]; then
-        echo "exec $screenReader"
+        echo "exec $screenReaderExec"
     fi
 fi)
 

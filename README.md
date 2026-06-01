@@ -20,8 +20,12 @@ Required for the setup script and generated I38 configuration:
 - i3-wm: The i3 window manager.
 - jq: For reading i3 state.
 - pandoc or markdown: To generate html files.
+- python3: For core I38 scripts, including the run dialog.
+- python-gobject: For the accessible GTK application menu and run dialog.
 - python-i3ipc: For i3 integration scripts.
+- rsync: For installing I38 scripts without generated Python cache files.
 - yad: For screen reader accessible dialogs.
+- xdg-utils: For opening files and URLs from the run dialog.
 - xdotool: For X11 window interaction.
 
 Optional features use these packages when installed:
@@ -35,7 +39,6 @@ Optional features use these packages when installed:
 - pamixer: for the mute-unmute script
 - pcmanfm: [optional] Graphical file manager.
 - playerctl: music controls
-- python-gobject: for applications menu.
 - python-pillow: For OCR
 - python-pytesseract: For OCR
 - remind: [optional] For reminder notifications, Requires notify-daemon and notify-send for automatic reminders.
@@ -109,6 +112,17 @@ You can apply the same configuration to GTK2 apps. Create or edit ~/.gtkrc-2.0
 - -u: Copy over the latest version of scripts.
 - -x: Generate ~/.xinitrc and ~/.xprofile.
 - -X: Generate ~/.xprofile only.
+
+## Development
+
+Enable the tracked pre-commit hooks once after cloning:
+
+```bash
+git config --local core.hooksPath .githooks
+```
+
+The pre-commit hook rejects staged Python cache files. The I38 script installer
+also excludes and removes Python cache artifacts when copying `scripts/`.
 
 
 ## Ratpoison Mode
