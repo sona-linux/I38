@@ -236,6 +236,7 @@ select_screenlock_autolock_seconds() {
         --backtitle "Use the arrow keys to choose how long I38 should wait before locking the screen automatically." \
         --clear \
         --default-item "0" \
+        --no-tags \
         --menu "Autolock screen after:" 0 0 0 \
         "0" "Never" \
         "180" "3 minutes" \
@@ -248,6 +249,101 @@ select_screenlock_autolock_seconds() {
     fi
 
     echo "$selectedAutolock"
+}
+
+select_screenlock_method() {
+    local defaultMethod="$1"
+    local -a lockOptions=(
+        "pin" "I38 PIN privacy screen"
+        "none" "Do not configure screen lock"
+    )
+
+    if i38lock_is_supported; then
+        lockOptions=(
+            "i38lock" "I38Lock secure PAM locker"
+            "${lockOptions[@]}"
+        )
+    fi
+
+    if [[ "$defaultMethod" != "pin" && "$defaultMethod" != "i38lock" && "$defaultMethod" != "none" ]]; then
+        if i38lock_is_supported; then
+            defaultMethod="i38lock"
+        else
+            defaultMethod="pin"
+        fi
+    fi
+
+    dialog --title "I38" \
+        --backtitle "Use the arrow keys to choose the screen lock I38 should configure." \
+        --clear \
+        --default-item "$defaultMethod" \
+        --menu "Screen lock method:" 0 0 0 \
+        "${lockOptions[@]}" \
+        --stdout
+}
+
+screen_reader_name() {
+    if [[ "$screenReader" == "none" || -z "$screenReader" ]]; then
+        echo "none"
+        return
+    fi
+
+    echo "${screenReader##*/}"
+}
+
+orca_major_version() {
+    local orcaPath="$1"
+    local versionLine
+
+    versionLine="$("$orcaPath" --version 2>&1 | awk '/^Orca version / { split($3, parts, "."); print parts[1]; exit }')"
+    if [[ "$versionLine" =~ ^[0-9]+$ ]]; then
+        echo "$versionLine"
+    fi
+}
+
+orca_is_i38lock_supported() {
+    local orcaPath="$1"
+    local majorVersion
+
+    if [[ -z "$orcaPath" ]] || ! command -v "$orcaPath" &> /dev/null; then
+        return 1
+    fi
+
+    majorVersion="$(orca_major_version "$orcaPath")"
+    [[ "$majorVersion" =~ ^[0-9]+$ ]] && [[ "$majorVersion" -ge 50 ]]
+}
+
+i38lock_is_supported() {
+    local readerName orcaPath
+
+    if ! command -v i38lock &> /dev/null; then
+        return 1
+    fi
+
+    readerName="$(screen_reader_name)"
+    if [[ "$readerName" == "cthulhu" ]] || command -v cthulhu &> /dev/null; then
+        return 0
+    fi
+
+    if [[ "$readerName" == "orca" ]]; then
+        orcaPath="$screenReader"
+    else
+        orcaPath="$(command -v orca 2> /dev/null || true)"
+    fi
+
+    orca_is_i38lock_supported "$orcaPath"
+}
+
+screenlock_is_configured() {
+    [[ "$screenlockMethod" == "pin" || "$screenlockMethod" == "i38lock" ]]
+}
+
+screenlock_command() {
+    if [[ "$screenlockMethod" == "i38lock" ]]; then
+        command -v i38lock
+    else
+        printf '%s/scripts/screenlock.sh\n' "$i3Path"
+    fi
 }
 
 update_personal_customizations() {
@@ -362,6 +458,7 @@ brlapi="$brlapi"
 sounds="$sounds"
 
 # Screen lock
+screenlockMethod="${screenlockMethod:-none}"
 screenlockPinHash="$screenlockPinHash"
 screenlockAutolockSeconds="${screenlockAutolockSeconds:-0}"
 screenlockOnStartup="${screenlockOnStartup:-1}"
@@ -486,7 +583,7 @@ apply_screenlock_pin() {
     local pinFile="${i3Path}/.screenpin"
     local pinValue="$screenlockPinHash"
 
-    if [[ -z "$pinValue" ]]; then
+    if [[ "$screenlockMethod" != "pin" ]] || [[ -z "$pinValue" ]]; then
         rm -f "$pinFile"
         return 0
     fi
@@ -526,6 +623,7 @@ update_scripts() {
     write_desktop_shortcuts_template
     if [[ -n "$existingPinHash" ]]; then
         screenlockPinHash="$existingPinHash"
+        screenlockMethod="${screenlockMethod:-pin}"
         apply_screenlock_pin
     fi
     exit 0
@@ -894,13 +992,42 @@ if [[ -z "$screenlockPinHash" ]]; then
         read -r screenlockPinHash < "$screenlockPinFile"
     fi
 fi
-if [[ -z "$screenlockPinHash" ]]; then
-    if yesno "Do you want to enable the I38 screen lock (privacy screen only, not a secure system lock)?"; then
+screenlockNeedsSelection=0
+if [[ -z "${screenlockMethod+x}" ]]; then
+    screenlockNeedsSelection=1
+fi
+if [[ -z "$screenlockMethod" || "$screenlockMethod" == "none" ]]; then
+    if [[ -n "$screenlockPinHash" ]]; then
+        screenlockMethod="pin"
+    else
+        screenlockMethod="none"
+    fi
+fi
+if [[ "$screenlockMethod" != "pin" && "$screenlockMethod" != "i38lock" && "$screenlockMethod" != "none" ]]; then
+    screenlockMethod="none"
+fi
+if [[ "$screenlockMethod" == "i38lock" ]] && ! i38lock_is_supported; then
+    dialog --title "I38" --msgbox "I38Lock is not available with the current screen reader setup. I38Lock requires the i38lock command and either Cthulhu or Orca 50 or newer. Please choose another screen lock method." -1 -1
+    screenlockMethod="none"
+    screenlockNeedsSelection=1
+    configChanged=1
+fi
+if [[ $screenlockNeedsSelection -eq 1 ]]; then
+    selectedScreenlockMethod="$(select_screenlock_method "$screenlockMethod")"
+    dialogResult=$?
+    if [[ $dialogResult -eq 0 ]]; then
+        screenlockMethod="$selectedScreenlockMethod"
+        configChanged=1
+    fi
+fi
+if [[ "$screenlockMethod" == "pin" ]]; then
+    if [[ -z "$screenlockPinHash" ]]; then
         while : ; do
             screenlockPin="$(dialog --title "I38" --clear --passwordbox "Enter a 4-digit PIN to enable screen lock." -1 -1 --stdout)"
             dialogResult=$?
             if [[ $dialogResult -ne 0 ]]; then
                 screenlockPinHash=""
+                screenlockMethod="none"
                 break
             fi
             if [[ ! "$screenlockPin" =~ ^[0-9]{4}$ ]]; then
@@ -924,11 +1051,13 @@ if [[ -z "$screenlockPinHash" ]]; then
             break
         done
     fi
+else
+    screenlockPinHash=""
 fi
-if [[ -n "$screenlockPinHash" ]]; then
+if screenlock_is_configured; then
     if [[ -z "${screenlockOnStartup+x}" ]]; then
         configChanged=1
-        if yesno "Lock the screen automatically when I38 starts? This is useful for privacy, but if your screen reader or display setup fails you may need to enter the PIN without feedback."; then
+        if yesno "Lock the screen automatically when I38 starts? If your screen reader or display setup fails, you may need to unlock without feedback."; then
             screenlockOnStartup=0
         else
             screenlockOnStartup=1
@@ -1172,7 +1301,7 @@ bindsym $mod+Shift+BackSpace mode "default"
 
 EOF
 
-if [[ -n "$screenlockPinHash" ]]; then
+if [[ "$screenlockMethod" == "pin" ]]; then
     cat << EOF >> "${i3Path}/config"
 # Screen lock mode (managed by screenlock.sh)
 mode "screenlock" {
@@ -1237,9 +1366,13 @@ fi)
     # Power options bound to p
     bindsym p exec --no-startup-id ${i3Path}/scripts/power.sh, mode "default"
 
-$(if [[ -n "$screenlockPinHash" ]]; then
-    echo "    # Screen lock (privacy screen only)"
-    echo "    bindsym Control+\$mod+l exec --no-startup-id ${i3Path}/scripts/screenlock.sh, mode \"default\""
+$(if screenlock_is_configured; then
+    if [[ "$screenlockMethod" == "i38lock" ]]; then
+        echo "    # Screen lock (I38Lock secure PAM locker)"
+    else
+        echo "    # Screen lock (I38 PIN privacy screen)"
+    fi
+    echo "    bindsym Control+\$mod+l exec --no-startup-id $(screenlock_command), mode \"default\""
     echo "    "
 fi)
 
@@ -1387,11 +1520,15 @@ fi
 if [[ $batteryAlert -eq 0 ]]; then
     echo "exec_always --no-startup-id ${i3Path}/scripts/battery_alert.sh"
 fi
-if [[ -n "$screenlockPinHash" ]] && [[ "${screenlockAutolockSeconds:-0}" -gt 0 ]] && command -v xprintidle &> /dev/null; then
-    echo "exec_always --no-startup-id ${i3Path}/scripts/screenlock_autolock.sh ${screenlockAutolockSeconds}"
+if screenlock_is_configured && [[ "${screenlockAutolockSeconds:-0}" -gt 0 ]] && command -v xprintidle &> /dev/null; then
+    if [[ "$screenlockMethod" == "i38lock" ]]; then
+        echo "exec_always --no-startup-id ${i3Path}/scripts/screenlock_autolock.sh ${screenlockAutolockSeconds} $(screenlock_command) --nofork"
+    else
+        echo "exec_always --no-startup-id ${i3Path}/scripts/screenlock_autolock.sh ${screenlockAutolockSeconds} $(screenlock_command)"
+    fi
 fi
-if [[ -n "$screenlockPinHash" ]] && [[ "${screenlockOnStartup:-1}" -eq 0 ]]; then
-    echo "exec --no-startup-id bash -c 'sleep 2; ${i3Path}/scripts/screenlock.sh'"
+if screenlock_is_configured && [[ "${screenlockOnStartup:-1}" -eq 0 ]]; then
+    echo "exec --no-startup-id bash -c 'sleep 2; $(screenlock_command)'"
 fi
 # WayTray system tray daemon
 if command -v waytray-daemon &> /dev/null ; then
