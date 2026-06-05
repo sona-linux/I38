@@ -177,7 +177,7 @@ I38 includes an integrated AI assistant accessible through ratpoison mode with t
 The AI assistant stores its configuration in `~/.config/stormux/I38/ai.conf` using XDG directory standards. Settings include:
 
 - AI provider selection (Claude Code or Ollama)
-- Ollama model selection and host configuration
+- Ollama model selection, host configuration, and request timeout
 - Action confirmation preferences
 - Voice input/output settings
 - Wake word customization
