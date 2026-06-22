@@ -116,6 +116,19 @@ You can apply the same configuration to GTK2 apps. Create or edit ~/.gtkrc-2.0
 - -x: Generate ~/.xinitrc and ~/.xprofile.
 - -X: Generate ~/.xprofile only.
 
+## Dependency Helpers
+
+Distro-specific dependency helpers live in `extra/`. On Arch Linux, run:
+
+```bash
+extra/arch-linux.sh
+```
+
+The helper checks I38's required packages, asks which missing provider
+applications to install, adds lightweight optional feature packages, then
+installs the selected package list at the end. Optional packages that need
+manual choice, such as Tesseract language data, are skipped.
+
 ## Development
 
 Enable the tracked pre-commit hooks once after cloning:

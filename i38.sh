@@ -1360,6 +1360,9 @@ $(if command -v blueman-manager &> /dev/null ; then
     echo "bindsym b exec --no-startup-id blueman-manager, mode \"default\""
 fi)
 
+    # Quick battery status bound to the configured mod key+b
+    bindsym \$mod+b exec --no-startup-id ${i3Path}/scripts/battery_status.sh, mode "default"
+
     # Detailed battery information bound to Shift+b
     bindsym Shift+b exec --no-startup-id ${i3Path}/scripts/battery_status.sh --detailed, mode "default"
 
