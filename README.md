@@ -111,10 +111,14 @@ You can apply the same configuration to GTK2 apps. Create or edit ~/.gtkrc-2.0
 ## Usage:
 
 - With no arguments, create the i3 configuration.
+- -d: Generate the default I38 configuration without prompting.
+- -D: Generate the default I38 configuration plus ~/.xinitrc and ~/.xprofile without prompting.
 - -h: Help screen.
 - -u: Copy over the latest version of scripts.
 - -x: Generate ~/.xinitrc and ~/.xprofile.
 - -X: Generate ~/.xprofile only.
+
+Default configuration mode uses I38Lock when it is installed and supported by the screen-reader setup. In that case I38 locks on startup and autolocks after 5 minutes when `xprintidle` is available.
 
 ## Dependency Helpers
 
