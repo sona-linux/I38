@@ -1300,7 +1300,7 @@ bindsym XF86AudioNext exec --no-startup-id play -qV0 "| sox -np synth 0.03 sin 2
 # start a terminal
 bindsym \$mod+Return exec $terminalExec
 
-# kill focused window
+# Close focused window
 bindsym \$mod+F4 kill
 
 # Applications menu
@@ -1315,19 +1315,17 @@ bindsym Mod1+Shift+Tab focus left
 # Focus next window (alt+tab)
 bindsym Mod1+Tab focus right
 
-# enter fullscreen mode for the focused container
+# Toggle fullscreen for the focused window
 bindsym \$mod+BackSpace fullscreen toggle
 
 
 # Move the currently focused window to the scratchpad
 bindsym \$mod+Shift+minus move scratchpad
 
-# Bind the currently focused window to the scratchpad
-# This means it will always open in the scratchpad
+# Bind the focused window to the scratchpad so it always opens there
 bindsym \$mod+Shift+equal exec --no-startup-id ${i3Path}/scripts/bind_to_scratchpad.sh
 
-# Show the next scratchpad window or hide the focused scratchpad window.
-# If there are multiple scratchpad windows, this command cycles through them.
+# Show or cycle scratchpad windows
 bindsym \$mod+minus scratchpad show
 
 # Define names for default workspaces for which we configure key bindings later on.
@@ -1422,7 +1420,7 @@ fi
 
 # Create panel mode
 cat << EOF >> "${i3Path}/config"
-# Panel mode configuration
+# Enter Panel Mode
 bindsym Control+Mod1+Tab mode "panel"
 mode "panel" {
     # Panel mode keybindings help bound to F1
@@ -1668,7 +1666,7 @@ touch "${i3Path}/customizations"
 touch "${i3Path}/scratchpad"
 # Check for markdown or pandoc for converting the welcome document
 if command -v pandoc &> /dev/null ; then
-    pandoc -f markdown-citations -t html "I38.md" -so "${i3Path}/I38.html" --metadata title="Welcome to I38"
+    pandoc -f markdown-citations -t html "I38.md" -so "${i3Path}/I38.html" --metadata pagetitle="Welcome to I38"
 elif command -v markdown &> /dev/null ; then
     cat << EOF > "${i3Path}/I38.html"
 <!DOCTYPE html>
@@ -1713,6 +1711,21 @@ if [[ -n "$fileBrowser" ]]; then
 else
     fileBrowserHelp="No file manager was configured when this help file was generated."
 fi
+personalModeKeyHelp=""
+personalModeKeyForHelp=""
+if [[ "${personalModeEnabled:-1}" -eq 0 && -n "$personalModeKey" ]]; then
+    personalModeKeyForHelp="$personalModeKey"
+fi
+if [[ -z "$personalModeKeyForHelp" ]] && [[ -f "${i3Path}/customizations" ]]; then
+    personalModeKeyForHelp="$(awk '/^[[:space:]]*bindsym[[:space:]].*[[:space:]]mode "personal"/ { print $2; exit }' "${i3Path}/customizations")"
+fi
+if [[ -n "$personalModeKeyForHelp" ]]; then
+    personalModeKeyDisplay="${personalModeKeyForHelp//Mod1/Alt}"
+    personalModeKeyDisplay="${personalModeKeyDisplay//Mod4/Super}"
+    personalModeKeyDisplay="${personalModeKeyDisplay//Super_L/Super Left}"
+    personalModeKeyDisplay="${personalModeKeyDisplay//Super_R/Super Right}"
+    personalModeKeyHelp="<code>${personalModeKeyDisplay}</code>: Enter Personal Mode.<br>"
+fi
 
 # Extract and categorize top-level keybindings for documentation
 # Generate HTML directly since we're inserting into an already-converted HTML file
@@ -1730,19 +1743,25 @@ while IFS= read -r line; do
         keybinding="${line#bindsym }"
         keybinding="${keybinding//\\$/}"
 
-        # Extract just the key combination (first 1-2 words before 'exec', 'workspace', etc)
-        keyCombo=$(echo "$keybinding" | awk '{print $1, $2}' | sed 's/workspace.*//' | sed 's/exec.*//' | sed 's/kill.*//' | sed 's/fullscreen.*//' | sed 's/scratchpad.*//' | sed 's/mode.*//' | sed 's/ *$//')
+        # Extract just the key combination, which is the first word after bindsym.
+        keyCombo="${keybinding%% *}"
 
         # Clean up key combo
         keyCombo="${keyCombo//\$mod/$mod}"
         keyCombo="${keyCombo//Mod1/Alt}"
         keyCombo="${keyCombo//Mod4/Super}"
+        keyCombo="${keyCombo//+shift+/+Shift+}"
+        keyCombo="${keyCombo//apostrophe/apostrophe}"
+        keyCombo="${keyCombo//semicolon/semicolon}"
+        keyCombo="${keyCombo//exclam/exclamation mark}"
+        keyCombo="${keyCombo//minus/dash}"
+        keyCombo="${keyCombo//equal/equals sign}"
 
         # Categorize based on the comment or the action
-        if [[ "$keybinding" =~ workspace.*number ]] && [[ "$keybinding" =~ Control+F ]]; then
+        if [[ "$keybinding" == Control+F*workspace*number* ]]; then
             # Switch to workspace
             workspaceSwitch+=("$keyCombo|$lastComment")
-        elif [[ "$keybinding" =~ move.*container.*workspace ]] && [[ "$keybinding" =~ Control+Shift+F ]]; then
+        elif [[ "$keybinding" == Control+Shift+F*move*container*workspace* ]]; then
             # Move to workspace
             workspaceMove+=("$keyCombo|$lastComment")
         elif [[ "$lastComment" =~ (menu|terminal|editor|browser|Run dialog) ]] || [[ "$keybinding" =~ (menu.py|run_dialog) ]]; then
@@ -1791,73 +1810,57 @@ done < <(
     ' "${i3Path}/config"
 )
 
-# Build HTML tables
+# Build HTML reference sections without tables, so generated help stays easy to
+# navigate with basic screen-reader commands.
+emit_keybinding_group() {
+    local groupTitle="$1"
+    shift
+    local item key desc
+    local -a rows=()
+
+    if [[ $# -eq 0 ]]; then
+        return
+    fi
+
+    for item in "$@"; do
+        IFS='|' read -r key desc <<< "$item"
+        if [[ -n "$desc" ]]; then
+            rows+=("$key|$desc")
+        fi
+    done
+
+    if [[ ${#rows[@]} -eq 0 ]]; then
+        return
+    fi
+
+    printf '<p><strong>%s:</strong><br>\n' "$groupTitle"
+    for item in "${rows[@]}"; do
+        IFS='|' read -r key desc <<< "$item"
+        printf '<code>%s</code>: %s<br>\n' "$key" "$desc"
+    done
+    printf '</p>\n'
+}
+
 {
     echo "<h4>Default Mode Keybindings</h4>"
 
-    # Applications
-    if [[ ${#applications[@]} -gt 0 ]]; then
-        echo "<p><strong>Applications:</strong></p>"
-        echo "<table><thead><tr><th>Key</th><th>Action</th></tr></thead><tbody>"
-        for item in "${applications[@]}"; do
-            IFS='|' read -r key desc <<< "$item"
-            echo "<tr><td><code>$key</code></td><td>$desc</td></tr>"
-        done
-        echo "</tbody></table>"
-    fi
+    emit_keybinding_group "Applications" "${applications[@]}"
 
     # Workspace Navigation
     if [[ ${#workspaceSwitch[@]} -gt 0 ]] || [[ ${#workspaceMove[@]} -gt 0 ]]; then
-        echo "<p><strong>Workspace Navigation:</strong></p>"
-        echo "<table><thead><tr><th>Key</th><th>Action</th></tr></thead><tbody>"
-        echo "<tr><td><code>Control+F1</code> through <code>F10</code></td><td>Switch to workspace 1-10</td></tr>"
-        echo "<tr><td><code>Control+Shift+F1</code> through <code>F10</code></td><td>Move window to workspace 1-10</td></tr>"
-        echo "</tbody></table>"
+        echo "<p><strong>Workspace Navigation:</strong><br>"
+        echo "<code>Control+F1</code> through <code>F10</code>: Switch to workspace 1-10<br>"
+        echo "<code>Control+Shift+F1</code> through <code>F10</code>: Move window to workspace 1-10<br>"
+        echo "</p>"
     fi
 
-    # Window Management
-    if [[ ${#windowMgmt[@]} -gt 0 ]]; then
-        echo "<p><strong>Window Management:</strong></p>"
-        echo "<table><thead><tr><th>Key</th><th>Action</th></tr></thead><tbody>"
-        for item in "${windowMgmt[@]}"; do
-            IFS='|' read -r key desc <<< "$item"
-            echo "<tr><td><code>$key</code></td><td>$desc</td></tr>"
-        done
-        echo "</tbody></table>"
-    fi
+    emit_keybinding_group "Window Management" "${windowMgmt[@]}"
 
-    # Utilities
-    if [[ ${#utilities[@]} -gt 0 ]]; then
-        echo "<p><strong>Utilities:</strong></p>"
-        echo "<table><thead><tr><th>Key</th><th>Action</th></tr></thead><tbody>"
-        for item in "${utilities[@]}"; do
-            IFS='|' read -r key desc <<< "$item"
-            echo "<tr><td><code>$key</code></td><td>$desc</td></tr>"
-        done
-        echo "</tbody></table>"
-    fi
+    emit_keybinding_group "Utilities" "${utilities[@]}"
 
-    # Modes
-    if [[ ${#modes[@]} -gt 0 ]]; then
-        echo "<p><strong>Modes:</strong></p>"
-        echo "<table><thead><tr><th>Key</th><th>Action</th></tr></thead><tbody>"
-        for item in "${modes[@]}"; do
-            IFS='|' read -r key desc <<< "$item"
-            echo "<tr><td><code>$key</code></td><td>$desc</td></tr>"
-        done
-        echo "</tbody></table>"
-    fi
+    emit_keybinding_group "Modes" "${modes[@]}"
 
-    # Media (if any)
-    if [[ ${#media[@]} -gt 0 ]]; then
-        echo "<p><strong>Media Controls:</strong></p>"
-        echo "<table><thead><tr><th>Key</th><th>Action</th></tr></thead><tbody>"
-        for item in "${media[@]}"; do
-            IFS='|' read -r key desc <<< "$item"
-            echo "<tr><td><code>$key</code></td><td>$desc</td></tr>"
-        done
-        echo "</tbody></table>"
-    fi
+    emit_keybinding_group "Media Controls" "${media[@]}"
 
 } > "${i3Path}/toplevel_temp.txt"
 
@@ -1876,6 +1879,7 @@ I38_HELP_WEBBROWSER="$webBrowserHelp" \
 I38_HELP_MODKEY="$mod" \
 I38_HELP_SCREENREADER="$screenReaderHelp" \
 I38_HELP_RATPOISONKEY="$escapeKey" \
+I38_HELP_PERSONALMODEKEY="$personalModeKeyHelp" \
 I38_HELP_TEXTEDITOR="$textEditorHelp" \
 I38_HELP_FILEBROWSERHELP="$fileBrowserHelp" \
 I38_HELP_CHECKOUTPATH="$i38CheckoutPath" \
@@ -1890,6 +1894,7 @@ replacements = {
     "@MODKEY@": os.environ["I38_HELP_MODKEY"],
     "@SCREENREADER@": os.environ["I38_HELP_SCREENREADER"],
     "@RATPOISONKEY@": os.environ["I38_HELP_RATPOISONKEY"],
+    "@PERSONALMODEKEY@": os.environ["I38_HELP_PERSONALMODEKEY"],
     "@TEXTEDITOR@": os.environ["I38_HELP_TEXTEDITOR"],
     "@FILEBROWSERHELP@": os.environ["I38_HELP_FILEBROWSERHELP"],
     "@I38CHECKOUTPATH@": os.environ["I38_HELP_CHECKOUTPATH"],
