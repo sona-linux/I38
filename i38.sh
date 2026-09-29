@@ -33,6 +33,9 @@ if ! command -v xdg-open &> /dev/null ; then
     missing+=("xdg-utils")
 fi
 if command -v python3 &> /dev/null ; then
+    if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 6))' &> /dev/null ; then
+        missing+=("python3>=3.6")
+    fi
     if ! python3 -c 'import i3ipc' &> /dev/null ; then
         missing+=("python-i3ipc")
     fi
@@ -1306,8 +1309,8 @@ bindsym \$mod+F4 kill
 # Applications menu
 bindsym \$mod+F1 exec --no-startup-id "${i3Path}/scripts/menu.py"
 
-# Desktop icons
-bindsym \$mod+Control+d exec --no-startup-id ${i3Path}/scripts/desktop.sh
+# Desktop dialog
+bindsym \$mod+Control+d exec --no-startup-id ${i3Path}/scripts/desktop.py
 
 # change focus
 # Focus previous window (alt+shift+tab)
@@ -1639,7 +1642,7 @@ case "${fileBrowser##*/}" in
         ;;
 esac
 echo "exec_always --no-startup-id ${i3Path}/scripts/i38-clipboard.py --daemon"
-echo "exec_always --no-startup-id ${i3Path}/scripts/desktop.sh"
+echo "exec_always --no-startup-id ${i3Path}/scripts/desktop.py"
 echo "exec_always --no-startup-id ${i3Path}/scripts/i38-update-check.sh"
 if [[ $dex -eq 0 ]]; then
     echo '# Start XDG autostart .desktop files using dex. See also'

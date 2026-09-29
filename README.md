@@ -20,8 +20,8 @@ Required for the setup script and generated I38 configuration:
 - i3-wm: The i3 window manager.
 - jq: For reading i3 state.
 - pandoc or markdown: To generate html files.
-- python3: For core I38 scripts, including the run dialog.
-- python-gobject: For the accessible GTK application menu and run dialog.
+- python3 (3.6 or newer): For core I38 scripts, including the desktop and run dialogs.
+- python-gobject: For the accessible GTK application menu, run dialog, and desktop dialog.
 - python-i3ipc: For i3 integration scripts.
 - rsync: For installing I38 scripts without generated Python cache files.
 - yad: For screen reader accessible dialogs.
@@ -119,6 +119,12 @@ You can apply the same configuration to GTK2 apps. Create or edit ~/.gtkrc-2.0
 - -X: Generate ~/.xprofile only.
 
 Default configuration mode uses I38Lock when it is installed and supported by the screen-reader setup. In that case I38 locks on startup and autolocks after 5 minutes when `xprintidle` is available.
+
+## Desktop Dialog
+
+Press the configured desktop shortcut, Mod+Control+D (Super+Control+D or Alt+Control+D, depending on your setup), to open the I38 Desktop dialog. Use Up and Down to move through items, hold Shift with Up or Down to select multiple items, and press Control+Space to clear the selection. Type to search, and press Enter to open the focused item. Escape clears an active search and returns to the list; press it again to close the dialog. Use Tab and Shift+Tab to reach the search field and buttons. Press Shift+F10 for the context menu; this also opens with the right-click button without clearing selected items. Press Delete to permanently remove selected desktop files or folders after confirmation. Deleting a folder also deletes everything inside it. Shortcut entries are kept.
+
+Quick-launch shortcut entries come from `~/.config/i3/desktop_shortcuts`. They are not deleted from disk by the desktop dialog.
 
 ## Dependency Helpers
 
