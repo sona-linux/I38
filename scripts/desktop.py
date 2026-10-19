@@ -26,6 +26,8 @@ gi.require_version("Gtk", "3.0")
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
+from shortcuts import desktop_directory
+
 try:
     gi.require_version("GioUnix", "2.0")
     from gi.repository import GioUnix
@@ -100,7 +102,10 @@ def desktop_entry_name(path):
 
 
 def read_desktop_items():
-    desktop_path = Path.home() / "Desktop"
+    try:
+        desktop_path = desktop_directory()
+    except ValueError:
+        return []
     if not desktop_path.is_dir():
         return []
 

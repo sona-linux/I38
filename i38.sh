@@ -1481,6 +1481,8 @@ bindsym $escapeKey mode "ratpoison"
 mode "ratpoison" {
 # Ratpoison mode keybindings help bound to F1
 bindsym F1 exec ${i3Path}/scripts/i38-help-rp.sh, mode "default"
+# Create a desktop shortcut bound to Control+Alt+d
+bindsym Control+Mod1+d exec --no-startup-id python3 ${i3Path}/scripts/shortcut_creator.py --file-manager '${fileBrowser}', mode "default"
 # Terminal emulator bound to c
 bindsym c exec $terminalExec, mode "default"
 # Text editor bound to e
