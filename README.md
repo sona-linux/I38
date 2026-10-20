@@ -24,6 +24,7 @@ Required for the setup script and generated I38 configuration:
 - python-gobject: For the accessible GTK application menu, run dialog, and desktop dialog.
 - python-i3ipc: For i3 integration scripts.
 - rsync: For installing I38 scripts without generated Python cache files.
+- A supported terminal emulator: mate-terminal, lxterminal, gnome-terminal, terminator, xfce4-terminal, tilix, ptyxis, kgx, sakura, roxterm, termit, guake, tilda, qterminal, or konsole; alternatively, both xterm and fenrir. Setup checks for one before asking configuration questions.
 - yad: For screen reader accessible dialogs.
 - xdg-utils: For opening files and URLs from the run dialog.
 - xdotool: For X11 window interaction.

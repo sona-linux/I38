@@ -43,6 +43,18 @@ if command -v python3 &> /dev/null ; then
         missing+=("python-gobject")
     fi
 fi
+availableTerminals=()
+for i in mate-terminal lxterminal gnome-terminal terminator xfce4-terminal tilix ptyxis kgx sakura roxterm termit guake tilda qterminal konsole ; do
+    if command -v "$i" &> /dev/null ; then
+        availableTerminals+=("$i")
+    fi
+done
+if command -v xterm &> /dev/null && command -v fenrir &> /dev/null ; then
+    availableTerminals+=("xterm")
+fi
+if [[ ${#availableTerminals[@]} -eq 0 ]]; then
+    missing+=("supported terminal emulator (e.g. mate-terminal or lxterminal, or both xterm and fenrir)")
+fi
 if [[ ${#missing[@]} -gt 0 ]]; then
     echo "Please install the following packages and run this script again:"
     echo "${missing[*]}"
@@ -230,10 +242,7 @@ set_default_configuration() {
     textEditor="$(first_available_path emacs geany gedit kate kwrite l3afpad leafpad libreoffice mousepad pluma || true)"
     fileBrowser="$(first_available_path caja nemo nautilus pcmanfm pcmanfm-qt thunar || true)"
     ircClient="$(first_available_path albikirc Albikirc access-irc || true)"
-    terminalEmulator="$(first_available_path mate-terminal lxterminal gnome-terminal terminator xfce4-terminal tilix ptyxis kgx sakura roxterm termit guake tilda qterminal konsole || true)"
-    if [[ -z "$terminalEmulator" ]] && command -v xterm &> /dev/null && command -v fenrir &> /dev/null; then
-        terminalEmulator="$(command -v xterm)"
-    fi
+    terminalEmulator="$(command -v "${availableTerminals[0]}")"
     udiskie=1
     if command -v udiskie &> /dev/null; then
         udiskie=0
@@ -994,28 +1003,12 @@ else
     export ircClient
 fi
 # Terminal emulator
-if [[ $defaultConfig -eq 1 && -z "$terminalEmulator" ]]; then
-    echo "No supported terminal emulator was found. Please install mate-terminal, lxterminal, gnome-terminal, terminator, another supported accessible terminal, or install both xterm and fenrir."
-    exit 1
-fi
 if [[ $defaultConfig -eq 0 ]] && { [[ -z "$terminalEmulator" ]] || { [[ ! -x "$terminalEmulator" ]] && ! command -v "$terminalEmulator" &> /dev/null; }; }; then
     configChanged=1
-    programList=()
-    for i in mate-terminal lxterminal gnome-terminal terminator xfce4-terminal tilix ptyxis kgx sakura roxterm termit guake tilda qterminal konsole ; do
-        if command -v "$i" &> /dev/null ; then
-            programList+=("$i")
-        fi
-    done
-    if command -v xterm &> /dev/null && command -v fenrir &> /dev/null ; then
-        programList+=("xterm")
-    fi
-    if [[ ${#programList[@]} -eq 0 ]]; then
-        dialog --title "I38" --msgbox "No supported terminal emulator was found. Please install mate-terminal, lxterminal, gnome-terminal, terminator, another supported accessible terminal, or install both xterm and fenrir." -1 -1
-        exit 1
-    elif [[ ${#programList[@]} -gt 1 ]]; then
-        terminalEmulator="$(menulist "Terminal emulator:" "${programList[@]}")"
+    if [[ ${#availableTerminals[@]} -gt 1 ]]; then
+        terminalEmulator="$(menulist "Terminal emulator:" "${availableTerminals[@]}")"
     else
-        terminalEmulator="${programList[0]}"
+        terminalEmulator="${availableTerminals[0]}"
     fi
     terminalEmulator="$(command -v "$terminalEmulator")"
     export terminalEmulator
