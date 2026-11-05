@@ -193,6 +193,10 @@ add_optional_dependencies() {
     command_exists playerctl || add_install_package playerctl
     command_exists scrot || add_install_package scrot
     command_exists sox || add_install_package sox
+    command_exists spd-say || add_install_package speech-dispatcher
+    if ! python_import_works 'import pyudev'; then
+        add_install_package python-pyudev
+    fi
     command_exists udiskie || add_install_package udiskie
     command_exists xclip || add_install_package xclip
     command_exists xprintidle || add_install_package xprintidle

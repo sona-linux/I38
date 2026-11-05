@@ -42,9 +42,11 @@ Optional features use these packages when installed:
 - playerctl: music controls
 - python-pillow: For OCR
 - python-pytesseract: For OCR
+- python-pyudev: [optional] for USB connection and removal alerts.
 - remind: [optional] For reminder notifications, Requires notify-daemon and notify-send for automatic reminders.
 - scrot: For OCR
 - sox: for sounds.
+- speech-dispatcher: [optional] provides `spd-say` for spoken USB alerts and other I38 announcements.
 - tesseract: For OCR
 - xprintidle: [optional] For screen lock autolock on X11/i3
 - i38lock: [optional] Secure accessible screen locker. On Stormux, install it from the repository. It requires Cthulhu or Orca 50 or newer for screen reader feedback.
@@ -75,6 +77,46 @@ Ratpoison mode is now enabled by default for better accessibility and ease of us
 During setup, the screen reader picker includes Cthulhu, Orca, and None. If no supported screen reader is installed, I38 assumes None and skips screen-reader startup. Setup also asks for the generated i3 window-title font size, defaulting to 12. I38 applies a larger mouse cursor size at startup when xrdb is available. If xzoom is installed when the i3 config is generated, I38 binds it as a lightweight magnifier. I38 also includes a keybinding to move the mouse pointer to the center of the focused window.
 
 During setup, I38 can configure one screen lock method. The legacy I38 PIN lock is a privacy screen only. I38Lock is a true PAM-backed screen locker, available at https://git.stormux.org/storm/i38lock and packaged in the Stormux repository. I38 offers I38Lock only when `i38lock` is installed and the screen-reader setup can support it: Cthulhu, or Orca 50 or newer. I38 does not enable the PIN lock and I38Lock at the same time.
+
+## USB Connection Alerts (Optional)
+
+Setup offers USB connection sounds and spoken device names separately from window
+event sounds. Default configuration mode enables USB alerts. Install
+`python-pyudev`, plus SoX for sounds and Speech Dispatcher (`spd-say`) for speech.
+If either output command is absent, the available output still works.
+
+Connections play a 0.65-second rising, pulsing triangle tone; removals play the
+same sound reversed. Alerts use the device's product and manufacturer names,
+with `USB device connected` or `USB device disconnected` when no product name is
+available. Names are cached so unplugged devices can still be identified.
+Wireless receivers may expose only their receiver name, not the names of paired
+keyboards or mice. These alerts describe USB attachment, not successful mounting
+or readiness for use.
+
+The listener observes udev events without changing rules, claiming devices, or
+mounting storage. It filters out USB interface events, silently records devices
+already attached at startup, and allows one listener per X display. It survives
+i3 restarts and exits when i3 logs out. Speech uses `spd-say -P important -w`
+without globally cancelling other speech.
+
+After updating, regenerate the I38 configuration and enable the USB option;
+`./i38.sh -u` alone copies scripts without adding the startup entry. Saved
+preferences use `usbNotifications=0` to enable alerts and `usbNotifications=1`
+to disable them. To try the source listener before regeneration, run
+`python3 scripts/usb_notifications.py` in a terminal within your i3 session,
+then press Control+C when finished. Stop that foreground trial before testing
+the installed listener.
+
+Run the focused checks with
+`python3 -B -m unittest discover -s tests -p 'test_usb_notifications.py' -v`.
+For human review, connect and remove a named USB device, an unnamed device if
+available, and a multifunction device: expect one alert per USB device, including
+the cached name on removal. Devices behind a hub each generate their own alert.
+Restart i3 and check that subsequent hotplug events are announced once and that
+devices already attached do not produce startup alerts. Confirm normal keyboard,
+mouse, storage mounting, existing window/mode sounds, and other speech still
+work. Check the USB setup option both enabled and disabled. Automated checks do
+not establish audible sound or spoken output.
 
 ## GTK Application Sound Themes (Optional)
 
