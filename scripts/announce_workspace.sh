@@ -12,7 +12,7 @@
 
 
 path="$(readlink -f "$0")"
-path="${path%/*/*}"
+path="${path%/*}"
 workSpace="$(i3-msg -t get_workspaces \
     | jq '.[] | select(.focused==true).name' \
     | cut -d"\"" -f2)"
@@ -21,7 +21,7 @@ right=0
 msg="Workspace ${workSpace}"
 if [[ "${workSpace}" == "11" ]]; then
     play -qnV0 synth 1.5 pl A4 pl E5 pl C5 delay 0.0 0.1 0.2 remix - fade p 0 1.5 .5
-    spd-say -P important -Cw "I38 panel"
+    python3 "${path}/announce_i3.py" "I38 panel"
     exit 0
 fi
 if ! [[ "${workSpace}" =~ ^[0-9]+$ ]]; then
@@ -40,4 +40,4 @@ else
     fi
 fi
 play -nqV0 synth pi fade 0 .25 .15 pad 0 1 reverb overdrive riaa norm -8 speed 1 remix v0.${left} v0.${right} &
-spd-say -P important -Cw "${msg}"
+python3 "${path}/announce_i3.py" "${msg}"

@@ -78,6 +78,38 @@ During setup, the screen reader picker includes Cthulhu, Orca, and None. If no s
 
 During setup, I38 can configure one screen lock method. The legacy I38 PIN lock is a privacy screen only. I38Lock is a true PAM-backed screen locker, available at https://git.stormux.org/storm/i38lock and packaged in the Stormux repository. I38 offers I38Lock only when `i38lock` is installed and the screen-reader setup can support it: Cthulhu, or Orca 50 or newer. I38 does not enable the PIN lock and I38Lock at the same time.
 
+## Screen reader announcements
+
+I38 leaves workspace-switch and window-workspace-move speech to Cthulhu when
+its native session-bus service is running on the current X display. Detection
+runs for each announcement, so switching to Orca or stopping Cthulhu restores
+I38's speech immediately. Installation or saved screen-reader preferences alone
+do not suppress speech; an unavailable bus or unreadable process also leaves
+I38 speech enabled.
+
+Workspace and mode sounds remain enabled as configured. I38's mode feedback is
+sound only; Cthulhu supplies its own mode speech. Battery, USB, OCR, brightness,
+keyboard-layout, and other I38-specific announcements continue as before.
+Keep Cthulhu's Reading choices “Announce i3 workspaces” and “Announce i3 window
+workspace moves” enabled for its replacement speech. Turning those choices off
+leaves those events silent while Cthulhu is active.
+
+For an existing installation, run `./i38.sh -u` to copy the updated workspace
+script and shared helper. Regenerate the I38 configuration and run
+`i3-msg reload` to update window-move bindings too; copying scripts alone does
+not change those bindings. Custom bindings which invoke `spd-say` directly need
+to use `scripts/announce_i3.py` for overlapping i3 speech.
+
+Run `python3 -B -m unittest discover -s tests -v` for automated checks. After
+reviewing the diff and updating the installation, use Control+F1/F2 to switch
+workspaces and Control+Shift+F1/F2 to move an expendable window. With Cthulhu,
+expect its native speech once per real change and the usual I38 sounds. Switch
+to Orca and repeat: expect I38 workspace and move speech. Switch back without
+regenerating and confirm duplicate speech stops. Enter/leave Ratpoison, Panel,
+Personal (if configured), and Bypass modes; check existing mode sounds and
+Cthulhu's native mode speech. Also check battery status, OCR, and USB alerts if
+enabled. Automated checks do not prove audible output or physical key behavior.
+
 ## USB Connection Alerts (Optional)
 
 Setup offers USB connection sounds and spoken device names separately from window
