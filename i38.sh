@@ -1443,6 +1443,9 @@ fi)
     # Simple notes system bound to n
     bindsym n exec --no-startup-id ${i3Path}/scripts/notes.py, mode "default"
 
+    # Network connections bound to Shift+n
+    bindsym Shift+n exec --no-startup-id python3 ${i3Path}/scripts/network.py, mode "default"
+
     # Password manager bound to m
     bindsym m exec --no-startup-id ${i3Path}/scripts/passmanager.py, mode "default"
 
