@@ -39,6 +39,7 @@ Optional features use these packages when installed:
 - notification-daemon: To handle notifications
 - networkmanager: [optional] for the Network panel, including libnm's GObject introspection data.
 - pamixer: for the mute-unmute script
+- python-pulsectl: [optional] for I38 Sound Manager. Requires GTK3 and a running PulseAudio server or PipeWire with pipewire-pulse. PulseAudio client tools (`pactl` 16 or newer) enable advanced controls.
 - pcmanfm: [optional] Graphical file manager.
 - playerctl: music controls
 - python-pillow: For OCR
@@ -78,6 +79,18 @@ Ratpoison mode is now enabled by default for better accessibility and ease of us
 During setup, the screen reader picker includes Cthulhu, Orca, and None. If no supported screen reader is installed, I38 assumes None and skips screen-reader startup. Setup also asks for the generated i3 window-title font size, defaulting to 12. I38 applies a larger mouse cursor size at startup when xrdb is available. If xzoom is installed when the i3 config is generated, I38 binds it as a lightweight magnifier. I38 also includes a keybinding to move the mouse pointer to the center of the focused window.
 
 During setup, I38 can configure one screen lock method. The legacy I38 PIN lock is a privacy screen only. I38Lock is a true PAM-backed screen locker, available at https://git.stormux.org/storm/i38lock and packaged in the Stormux repository. I38 offers I38Lock only when `i38lock` is installed and the screen-reader setup can support it: Cthulhu, or Orca 50 or newer. I38 does not enable the PIN lock and I38Lock at the same time.
+
+## I38 Sound Manager
+
+Run `python3 scripts/sound_manager.py`, or use `v` in Panel Mode after
+regenerating the I38 configuration. The single Python 3.6-compatible script
+provides native GTK3 controls for playback, recording, devices, profiles,
+channel volumes, routing and saved stream settings. Its backend supports
+PulseAudio and PipeWire through pipewire-pulse.
+
+See [Sound Manager features and testing](docs/sound-manager.md) for advanced
+controls, server limitations, keyboard use and the live accessibility checks
+that remain necessary before claiming full accessibility.
 
 ## Screen reader announcements
 

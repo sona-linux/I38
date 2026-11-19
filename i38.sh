@@ -1446,6 +1446,9 @@ fi)
     # Network connections bound to Shift+n
     bindsym Shift+n exec --no-startup-id python3 ${i3Path}/scripts/network.py, mode "default"
 
+    # I38 Sound Manager bound to v
+    bindsym v exec --no-startup-id python3 ${i3Path}/scripts/sound_manager.py, mode "default"
+
     # Password manager bound to m
     bindsym m exec --no-startup-id ${i3Path}/scripts/passmanager.py, mode "default"
 
