@@ -17,91 +17,35 @@ Simple OCR Screen Reader
 A lightweight tool that performs OCR on the screen and speaks the results
 """
 
+import argparse
 import os
-import sys
-import time
 import subprocess
-from PIL import Image, ImageOps
+import tempfile
+from PIL import Image
 import pytesseract
 import pyperclip
 
-bicubicResampleFilter = getattr(Image, "Resampling", Image).BICUBIC
-
-def capture_screen(max_retries=3, initial_delay=0.2):
-    """
-    Capture the screen using scrot with robust checking and retries
-    
-    Args:
-        max_retries: Maximum number of attempts to read the image
-        initial_delay: Initial delay in seconds (will increase with retries)
-    """
-    temp_file = "/tmp/ocr_capture.png"
-    
-    try:
-        # Capture the screen
-        subprocess.run(["scrot", temp_file], check=True)
-        
-        # Wait and retry approach with validity checking
-        delay = initial_delay
-        for attempt in range(max_retries):
-            time.sleep(delay)
-            
-            # Check if file exists and has content
-            if os.path.exists(temp_file) and os.path.getsize(temp_file) > 0:
-                try:
-                    # Try to verify the image is valid
-                    with Image.open(temp_file) as test_img:
-                        # Just accessing a property forces PIL to validate the image
-                        test_img.size
-                    
-                    # If we get here, the image is valid
-                    return Image.open(temp_file)
-                except (IOError, OSError) as e:
-                    # Image exists but isn't valid yet
-                    if attempt < max_retries - 1:
-                        # Increase delay exponentially for next attempt
-                        delay *= 2
-                        continue
-                    else:
-                        raise Exception(f"Image file exists but is not valid after {max_retries} attempts")
-            
-            # File doesn't exist or is empty
-            if attempt < max_retries - 1:
-                # Increase delay exponentially for next attempt
-                delay *= 2
-            else:
-                raise Exception(f"Screenshot file not created properly after {max_retries} attempts")
-    
-    except Exception as e:
-        print(f"Error capturing screen: {e}")
-        raise
-    finally:
-        # Ensure file is removed even if an error occurs
-        if os.path.exists(temp_file):
-            os.remove(temp_file)
-
-def process_image(img, scale_factor=1.5):
-    """Process the image to improve OCR accuracy"""
-    # Scale the image to improve OCR
-    if scale_factor != 1:
-        width, height = img.size
-        img = img.resize((int(width * scale_factor), int(height * scale_factor)), 
-                         bicubicResampleFilter)
-    
-    # Convert to grayscale for faster processing
-    img = ImageOps.grayscale(img)
-    
-    # Improve contrast for better text recognition
-    img = ImageOps.autocontrast(img)
-    
-    return img
+def capture_screen(wholeScreen=False):
+    """Capture the focused window, or the whole screen when requested."""
+    # scrot is synchronous. Decode all pixels before removing the private file,
+    # so concurrent OCR runs cannot overwrite or remove each other's capture.
+    with tempfile.TemporaryDirectory(prefix="i38-ocr-") as captureDir:
+        capturePath = os.path.join(captureDir, "screen.png")
+        command = ["scrot"]
+        if not wholeScreen:
+            command.append("-u")
+        subprocess.run(command + [capturePath], check=True)
+        with Image.open(capturePath) as screenshot:
+            return screenshot.copy()
 
 def perform_ocr(img, lang='eng'):
     """Perform OCR on the image"""
-    # Use tessaract with optimized settings
+    # Match Cthulhu's default automatic page layout. Desktop controls and icons
+    # are not a single uniform text block (PSM 6); that mode invents characters
+    # from graphics and can merge unrelated labels into the same line.
     # --oem 1: Use LSTM OCR Engine
-    # --psm 6: Assume a single uniform block of text
-    text = pytesseract.image_to_string(img, lang=lang, config='--oem 1 --psm 6')
+    # --psm 3: Automatically detect text layout
+    text = pytesseract.image_to_string(img, lang=lang, config='--oem 1 --psm 3')
     
     return text
 
@@ -133,7 +77,12 @@ def speak_text(text):
     else:
         subprocess.run(["spd-say", "-Cw", "No text detected"])
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Read the focused window using OCR.")
+    parser.add_argument('--screen', action='store_true',
+                        help="capture the whole screen instead of the focused window")
+    args = parser.parse_args(argv)
+
     # Limit tesseract thread usage to improve performance on Pi
     os.environ["OMP_THREAD_LIMIT"] = "4"
     
@@ -141,17 +90,13 @@ def main():
         # Announce start
         subprocess.run(["spd-say", "-Cw", "performing OCR"])
         
-        # Capture screen
-        img = capture_screen()
-        
-        # Process image
-        processed_img = process_image(img, scale_factor=1.5)
-        
-        # Perform OCR
-        text = perform_ocr(processed_img)
+        # Preserve the original pixels, as Cthulhu does by default. Mandatory
+        # fractional resizing can blur small text and amplify graphic artifacts.
+        with capture_screen(wholeScreen=args.screen) as img:
+            text = perform_ocr(img)
         
         # Copy to clipboard
-        clipboard_success = copy_to_clipboard(text)
+        copy_to_clipboard(text)
         
         # Speak the results
         speak_text(text)

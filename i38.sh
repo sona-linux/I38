@@ -1403,8 +1403,11 @@ mode "screenlock" {
 EOF
 fi
 
-# Perform OCR on screen
+# Perform OCR on the focused window
+# shellcheck disable=SC2129 # Keep each binding next to its help comment.
 echo "bindsym ${mod}+F5 exec ${i3Path}/scripts/ocr.py" >> "${i3Path}/config"
+# Perform OCR on the whole screen
+echo "bindsym ${mod}+F6 exec ${i3Path}/scripts/ocr.py --screen" >> "${i3Path}/config"
 # Interrupt speech output
 echo "bindsym ${mod}+Shift+F5 exec spd-say -C" >> "${i3Path}/config"
 

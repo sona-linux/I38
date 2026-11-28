@@ -44,7 +44,7 @@ Optional features use these packages when installed:
 - pamixer: For the mute and unmute script.
 - pcmanfm: Graphical file manager.
 - playerctl: For music controls.
-- python-pillow, python-pytesseract, scrot, tesseract, and tesseract-data-eng: For OCR.
+- python-pillow, python-pytesseract, python-pyperclip, scrot, tesseract, and tesseract-data-eng: For OCR.
 - python-pulsectl: For I38 Sound Manager. Requires GTK3 and a running PulseAudio server, or PipeWire with pipewire-pulse. PulseAudio client tools (`pactl` 16 or newer) enable advanced controls.
 - python-pyudev: For USB connection and removal alerts.
 - remind: For reminder notifications. Automatic reminders also require a notification daemon and notify-send.
@@ -208,6 +208,12 @@ Run the unit tests with:
 
 ```bash
 python3 -B -m unittest discover -s tests -v
+```
+
+The OCR regression can also exercise the installed Tesseract engine using generated light and dark desktop images, without capturing your screen or producing speech. It requires the OCR dependencies, English language data, and the DejaVu Sans font:
+
+```bash
+I38_NATIVE_OCR_TEST=1 python3 -B -m unittest discover -s tests -p test_ocr.py -v
 ```
 
 The network tests that use a private D-Bus session, and the GUI checks, need extra setup. Each runs on a private display and session bus and never changes host connections or uses the desktop's audio server. The GUI checks need Xvfb; the sound check also needs PipeWire, WirePlumber, and PulseAudio client tools.
