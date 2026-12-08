@@ -167,7 +167,7 @@ check_provider_dependencies() {
 
     if command_exists yay; then
         emailChoices+=(betterbird)
-        browserChoices+=(brave-bin)
+        browserChoices+=(brave-bin brave-origin)
         screenReaderChoices+=(cthulhu)
     fi
 
@@ -175,7 +175,7 @@ check_provider_dependencies() {
         prompt_install_choice "Missing email client. Select one to install." "${emailChoices[@]}"
     fi
 
-    if ! has_any_command brave chromium epiphany firefox google-chrome-stable google-chrome-unstable microsoft-edge-stable microsoft-edge-beta microsoft-edge-dev midori seamonkey vivaldi; then
+    if ! has_any_command brave brave-origin chromium epiphany firefox google-chrome-stable google-chrome-unstable microsoft-edge-stable microsoft-edge-beta microsoft-edge-dev midori seamonkey vivaldi; then
         prompt_install_choice "Missing web browser. Select one to install." "${browserChoices[@]}"
     fi
 
