@@ -21,6 +21,10 @@ configDir="${XDG_CONFIG_HOME:-$HOME/.config}/stormux/I38"
 configFile="$configDir/weather.conf"
 mkdir -p "$configDir"
 
+# --summary prints one line, such as "60 degrees and slight rain in Raleigh, NC", and exits.
+summaryMode=0
+[[ "${1:-}" == "--summary" ]] && summaryMode=1
+
 # Initialize variables
 cityName="Detecting..."
 latitude=0.0
@@ -132,14 +136,24 @@ time_diff() {
     fi
 }
 
-celsius_to_fahrenheit() {
+# Converts a Celsius reading from the API to the configured unit.
+convert_temperature() {
     local celsius="$1"
     [[ -z "$celsius" || "$celsius" == "--" ]] && echo "--" && return
     [[ ! "$celsius" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && echo "--" && return
-    
+
+    if [[ "$tempUnit" == "C" ]]; then
+        echo "$celsius"
+        return
+    fi
     local fahrenheit
     fahrenheit=$(echo "scale=1; ($celsius * 9/5) + 32" | bc -l)
     echo "$fahrenheit"
+}
+
+# Rounds to a whole number; awk keeps the decimal point independent of the locale.
+round_number() {
+    awk -v value="$1" 'BEGIN { printf "%d\n", (value < 0) ? value - 0.5 : value + 0.5 }'
 }
 
 kmh_to_mph() {
@@ -160,30 +174,26 @@ format_date() {
 
 # Save configuration
 save_config() {
-    cat > "$configFile" << EOF
-city="$cityName"
-latitude="$latitude"
-longitude="$longitude"
-tempUnit=$tempUnit
-updateInterval=$updateInterval
-lastWeatherUpdate=$weatherLastUpdate
-savedCurrentTemp="$currentTemp"
-savedCurrentHumidity="$currentHumidity"
-savedCurrentConditions="$currentConditions"
-savedCurrentWindSpeed="$currentWindSpeedMph"
-savedForecastDate_0="${forecastFormattedDates[0]}"
-savedForecastMin_0="${forecastMinTemps[0]}"
-savedForecastMax_0="${forecastMaxTemps[0]}"
-savedForecastCond_0="${forecastConditions[0]}"
-savedForecastDate_1="${forecastFormattedDates[1]}"
-savedForecastMin_1="${forecastMinTemps[1]}"
-savedForecastMax_1="${forecastMaxTemps[1]}"
-savedForecastCond_1="${forecastConditions[1]}"
-savedForecastDate_2="${forecastFormattedDates[2]}"
-savedForecastMin_2="${forecastMinTemps[2]}"
-savedForecastMax_2="${forecastMaxTemps[2]}"
-savedForecastCond_2="${forecastConditions[2]}"
-EOF
+    local tempFile="${configFile}.$$"
+    {
+        printf 'city=%q\n' "$cityName"
+        printf 'latitude=%q\n' "$latitude"
+        printf 'longitude=%q\n' "$longitude"
+        printf 'tempUnit=%q\n' "$tempUnit"
+        printf 'updateInterval=%q\n' "$updateInterval"
+        printf 'lastWeatherUpdate=%q\n' "$weatherLastUpdate"
+        printf 'savedCurrentTemp=%q\n' "$currentTemp"
+        printf 'savedCurrentHumidity=%q\n' "$currentHumidity"
+        printf 'savedCurrentConditions=%q\n' "$currentConditions"
+        printf 'savedCurrentWindSpeed=%q\n' "$currentWindSpeedMph"
+        local i
+        for i in 0 1 2; do
+            printf 'savedForecastDate_%s=%q\n' "$i" "${forecastFormattedDates[i]}"
+            printf 'savedForecastMin_%s=%q\n' "$i" "${forecastMinTemps[i]}"
+            printf 'savedForecastMax_%s=%q\n' "$i" "${forecastMaxTemps[i]}"
+            printf 'savedForecastCond_%s=%q\n' "$i" "${forecastConditions[i]}"
+        done
+    } > "$tempFile" && mv -f "$tempFile" "$configFile"
 }
 
 # Play severe weather alert sound using Sox
@@ -223,7 +233,7 @@ get_location() {
         local locationData
         locationData=$(curl -s --connect-timeout 5 "https://ipinfo.io/json" 2>/dev/null)
         
-        if [[ $? -eq 0 && -n "$locationData" && $(echo "$locationData" | jq -e '.city') ]]; then
+        if [[ -n "$locationData" ]] && echo "$locationData" | jq -e '.city and .loc' &> /dev/null; then
             echo "Location data received successfully"
             cityName=$(echo "$locationData" | jq -r '.city // "Unknown"')
             local region
@@ -259,11 +269,11 @@ fetch_weather_data() {
         local response
         response=$(curl -s --connect-timeout 10 "$url" 2>/dev/null)
         
-        if [[ $? -eq 0 && -n "$response" && $(echo "$response" | jq -e '.current' 2>/dev/null) ]]; then
+        if [[ -n "$response" ]] && echo "$response" | jq -e '.current.temperature_2m' &> /dev/null; then
             # Update current weather data
             local tempCelsius
             tempCelsius=$(echo "$response" | jq -r '.current.temperature_2m // "--"' 2>/dev/null)
-            [[ "$tempCelsius" != "--" && "$tempCelsius" != "null" ]] && currentTemp=$(celsius_to_fahrenheit "$tempCelsius") || currentTemp="--"
+            [[ "$tempCelsius" != "--" && "$tempCelsius" != "null" ]] && currentTemp=$(convert_temperature "$tempCelsius") || currentTemp="--"
             
             currentHumidity=$(echo "$response" | jq -r '.current.relative_humidity_2m // "--"' 2>/dev/null)
             [[ "$currentHumidity" == "null" ]] && currentHumidity="--"
@@ -281,8 +291,11 @@ fetch_weather_data() {
             [[ "$weatherCode" == "null" ]] && weatherCode=0
             currentConditions="${weatherCodes[$weatherCode]:-Unknown}"
             
-            # Check for severe weather and play alert if needed
-            if in_array "$weatherCode" "${severeWeatherCodes[@]}"; then
+            # Check for severe weather and play alert if needed. The summary runs unattended
+            # and does not remember earlier alerts, so only the window alerts.
+            if [[ $summaryMode -eq 1 ]]; then
+                :
+            elif in_array "$weatherCode" "${severeWeatherCodes[@]}"; then
                 if [ "$severeWeatherAlerted" -eq 0 ]; then
                     play_severe_weather_alert
                     severeWeatherAlerted=1
@@ -293,7 +306,7 @@ fetch_weather_data() {
             fi
             
             # Process forecast data (limited to 3 days)
-            if [[ $(echo "$response" | jq -e '.daily' 2>/dev/null) ]]; then
+            if echo "$response" | jq -e '.daily' &> /dev/null; then
                 for i in {0..2}; do
                     # Process forecast data
                     forecastDates[i]=$(echo "$response" | jq -r ".daily.time[$i] // \"--\"" 2>/dev/null)
@@ -303,12 +316,12 @@ fetch_weather_data() {
                     local minTempC
                     minTempC=$(echo "$response" | jq -r ".daily.temperature_2m_min[$i] // \"--\"" 2>/dev/null)
                     [[ "$minTempC" != "--" && "$minTempC" != "null" ]] && \
-                        forecastMinTemps[i]=$(celsius_to_fahrenheit "$minTempC") || forecastMinTemps[i]="--"
+                        forecastMinTemps[i]=$(convert_temperature "$minTempC") || forecastMinTemps[i]="--"
 
                     local maxTempC
                     maxTempC=$(echo "$response" | jq -r ".daily.temperature_2m_max[$i] // \"--\"" 2>/dev/null)
                     [[ "$maxTempC" != "--" && "$maxTempC" != "null" ]] && \
-                        forecastMaxTemps[i]=$(celsius_to_fahrenheit "$maxTempC") || forecastMaxTemps[i]="--"
+                        forecastMaxTemps[i]=$(convert_temperature "$maxTempC") || forecastMaxTemps[i]="--"
 
                     local code
                     code=$(echo "$response" | jq -r ".daily.weather_code[$i] // 0" 2>/dev/null)
@@ -338,7 +351,7 @@ change_location() {
         local result
         result=$(curl -s --connect-timeout 10 "https://nominatim.openstreetmap.org/search?q=$newLocation&format=json" 2>/dev/null)
         
-        if [[ -n "$result" && $(echo "$result" | jq -e '.[0]') ]]; then
+        if [[ -n "$result" ]] && echo "$result" | jq -e '.[0]' &> /dev/null; then
             cityName="$newLocation"
             latitude=$(echo "$result" | jq -r '.[0].lat // "0.0"')
             longitude=$(echo "$result" | jq -r '.[0].lon // "0.0"')
@@ -365,7 +378,7 @@ display_weather() {
 $lastUpdateText
 
 Current Conditions
-Temperature: ${currentTemp}° F
+Temperature: ${currentTemp}° ${tempUnit}
 Conditions: $currentConditions
 Humidity: ${currentHumidity}%
 Wind Speed: ${currentWindSpeedMph} mph
@@ -373,15 +386,15 @@ Wind Speed: ${currentWindSpeedMph} mph
 3-Day Forecast
 ────────────────────────────────────
 ${forecastFormattedDates[0]}
-Temp: ${forecastMinTemps[0]}° to ${forecastMaxTemps[0]}° F
+Temp: ${forecastMinTemps[0]}° to ${forecastMaxTemps[0]}° ${tempUnit}
 Conditions: ${forecastConditions[0]}
 ────────────────────────────────────
 ${forecastFormattedDates[1]}
-Temp: ${forecastMinTemps[1]}° to ${forecastMaxTemps[1]}° F
+Temp: ${forecastMinTemps[1]}° to ${forecastMaxTemps[1]}° ${tempUnit}
 Conditions: ${forecastConditions[1]}
 ────────────────────────────────────
 ${forecastFormattedDates[2]}
-Temp: ${forecastMinTemps[2]}° to ${forecastMaxTemps[2]}° F
+Temp: ${forecastMinTemps[2]}° to ${forecastMaxTemps[2]}° ${tempUnit}
 Conditions: ${forecastConditions[2]}
 
 End of text. Press Control+Home to return to the beginning."
@@ -404,6 +417,8 @@ End of text. Press Control+Home to return to the beginning."
 # Function to display settings dialog
 display_settings() {
     local ret
+    local unitChoices="^F!C"
+    [[ "$tempUnit" == "C" ]] && unitChoices="F!^C"
     ret=$(yad --pname=I38WeatherSettings \
         --title="I38 Weather Settings" \
         --form \
@@ -411,7 +426,7 @@ display_settings() {
         --center \
         --field="Location:":TEXT "$cityName" \
         --field="Current Coordinates:":LBL "Lat: $latitude, Lon: $longitude" \
-        --field="Temperature Unit:":CB "F!C" \
+        --field="Temperature Unit:":CB "$unitChoices" \
         --field="Update Interval (minutes):":NUM "$updateInterval!5..120!5" \
         --button="Cancel:1" \
         --button="Save:0")
@@ -428,10 +443,36 @@ display_settings() {
         
         # Apply any changes
         [[ -n "$newLocation" && "$newLocation" != "$cityName" ]] && change_location "$newLocation"
-        [[ -n "$newUnit" && "$newUnit" != "$tempUnit" ]] && tempUnit="$newUnit" && save_config
+        [[ -n "$newUnit" && "$newUnit" != "$tempUnit" ]] && tempUnit="$newUnit" && weatherLastUpdate=0 && save_config
         [[ -n "$newInterval" && "$newInterval" != "$updateInterval" ]] && updateInterval="$newInterval" && save_config
     fi
 }
+
+print_summary() {
+    # Cached readings older than this are too old to show as current.
+    local maxAgeSeconds=$(( updateInterval * 3 * 60 ))
+    local now
+    now=$(date +%s)
+    if [[ "$currentTemp" == "--" || $weatherLastUpdate -eq 0 || $(( now - weatherLastUpdate )) -gt $maxAgeSeconds ]]; then
+        echo "Could not get weather information."
+        return
+    fi
+    local temperature
+    temperature=$(round_number "$currentTemp")
+    local degreeWord="degrees"
+    [[ "$temperature" == "1" || "$temperature" == "-1" ]] && degreeWord="degree"
+    if [[ "$currentConditions" == "Unknown" ]]; then
+        echo "$temperature $degreeWord in $cityName"
+    else
+        echo "$temperature $degreeWord and ${currentConditions,,} in $cityName"
+    fi
+}
+
+if [[ $summaryMode -eq 1 ]]; then
+    { get_location; fetch_weather_data; } &> /dev/null
+    print_summary
+    exit 0
+fi
 
 # Main loop
 while : ; do

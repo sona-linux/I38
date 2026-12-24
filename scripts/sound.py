@@ -24,6 +24,10 @@ currentMode = 'default'
 PANEL_OPEN_SOUND = 'play -nqV0 synth 0.05 pluck F3 norm -8 : synth 0.05 pluck C4 norm -8 : synth 0.05 pluck F4 norm -8 : synth 0.05 pluck C5 norm -8'
 PANEL_CLOSE_SOUND = 'play -nqV0 synth 0.05 pluck C5 norm -8 : synth 0.05 pluck F4 norm -8 : synth 0.05 pluck C4 norm -8 : synth 0.05 pluck F3 norm -8'
 
+def is_tray_window(container):
+    """The tray window itself; its confirmation dialogs share the class but get the ordinary window sounds."""
+    return getattr(container, 'window_class', None) == 'I38-tray' and getattr(container, 'name', None) == 'I38 Tray'
+
 def play_sound_async(command):
     """Play a sound asynchronously without blocking i3's event loop"""
     try:
@@ -40,7 +44,7 @@ def play_sound_async(command):
 
 def on_new_window(self,i3):
     try:
-        if getattr(i3.container, 'window_class', None) == 'I38-tray':
+        if is_tray_window(i3.container):
             play_sound_async(PANEL_OPEN_SOUND)
         else:
             play_sound_async('play -nqV0 synth .25 sin 440:880 sin 480:920 remix - norm -3 pitch -500')
@@ -55,7 +59,7 @@ def on_close_window(self,i3):
         if container is None:
             return
 
-        if getattr(container, 'window_class', None) == 'I38-tray':
+        if is_tray_window(container):
             play_sound_async(PANEL_CLOSE_SOUND)
         else:
             play_sound_async('play -nqV0 synth .25 sin 880:440 sin 920:480 remix - norm -3 pitch -500')

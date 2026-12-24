@@ -15,36 +15,49 @@ if ! command -v yad &> /dev/null; then
     exit 1
 fi
 
-action="$(yad --title "I38" --text "Power options" --list \
-    --column "Action" --column "Description" \
-    "Power off" "Shut down the system" \
-    "Reboot" "Restart the system" \
-    "Log out" "Exit the current session" \
-    --print-column=1 --separator="" --button "Select:0" --button "Cancel:1")"
+# Usage: power.sh [poweroff|reboot|logout]
+# With an action it runs at once; the caller (the I38 tray) has already confirmed it.
+# Without one it asks which action to take and confirms it.
+# Nothing here may ask for a password: screen readers cannot reliably reach polkit
+# or sudo prompts, so every method is non-interactive and simply fails instead.
 
-yadResult=$?
-if [[ $yadResult -ne 0 ]]; then
-    exit 0
+confirmNeeded=0
+if [[ $# -eq 0 ]]; then
+    confirmNeeded=1
+    action="$(yad --title "I38" --text "Power options" --list \
+        --column "Action" --column "Description" \
+        "Power off" "Shut down the system" \
+        "Reboot" "Restart the system" \
+        "Log out" "Exit the current session" \
+        --print-column=1 --separator="" --button "Select:0" --button "Cancel:1")"
+    yadResult=$?
+    if [[ $yadResult -ne 0 ]]; then
+        exit 0
+    fi
+else
+    action="$1"
 fi
 
 case "$action" in
-    "Power off")
+    "Power off"|poweroff)
         powerAction="poweroff"
         login1Method="PowerOff"
-        consolekitMethod="Stop"
         ;;
-    "Reboot")
+    "Reboot"|reboot)
         powerAction="reboot"
         login1Method="Reboot"
-        consolekitMethod="Restart"
         ;;
-    "Log out")
+    "Log out"|logout)
         powerAction="logout"
         ;;
-    *)
+    "")
         exit 0
         ;;
- esac
+    *)
+        echo "Usage: ${0##*/} [poweroff|reboot|logout]" >&2
+        exit 1
+        ;;
+esac
 
 confirmAction() {
     local promptText="$1"
@@ -52,17 +65,19 @@ confirmAction() {
     return $?
 }
 
-case "$powerAction" in
-    "poweroff")
-        confirmAction "Power off the system now?" || exit 0
-        ;;
-    "reboot")
-        confirmAction "Reboot the system now?" || exit 0
-        ;;
-    "logout")
-        confirmAction "Log out of the current session now?" || exit 0
-        ;;
-esac
+if [[ $confirmNeeded -eq 1 ]]; then
+    case "$powerAction" in
+        "poweroff")
+            confirmAction "Power off the system now?" || exit 0
+            ;;
+        "reboot")
+            confirmAction "Reboot the system now?" || exit 0
+            ;;
+        "logout")
+            confirmAction "Log out of the current session now?" || exit 0
+            ;;
+    esac
+fi
 
 try_logout() {
     if command -v i3-msg &> /dev/null; then
@@ -91,12 +106,14 @@ try_gdbus_login1() {
         &> /dev/null
 }
 
+# ConsoleKit2's PowerOff and Reboot take logind's "interactive" flag. The legacy Stop and
+# Restart methods have no such flag and could ask for a password, so they are not used.
 try_gdbus_consolekit() {
     command -v gdbus &> /dev/null || return 1
     gdbus call --system \
         --dest org.freedesktop.ConsoleKit \
         --object-path /org/freedesktop/ConsoleKit/Manager \
-        --method "org.freedesktop.ConsoleKit.Manager.${consolekitMethod}" \
+        --method "org.freedesktop.ConsoleKit.Manager.${login1Method}" false \
         &> /dev/null
 }
 
@@ -115,11 +132,15 @@ try_dbus_send_consolekit() {
     dbus-send --system --print-reply \
         --dest=org.freedesktop.ConsoleKit \
         /org/freedesktop/ConsoleKit/Manager \
-        "org.freedesktop.ConsoleKit.Manager.${consolekitMethod}" \
+        "org.freedesktop.ConsoleKit.Manager.${login1Method}" \
+        boolean:false \
         &> /dev/null
 }
 
+# On systemd, shutdown, poweroff and reboot are systemctl itself, which asks polkit
+# for a password when allowed to; try_systemctl already tried it without asking.
 try_shutdown() {
+    command -v systemctl &> /dev/null && return 1
     command -v shutdown &> /dev/null || return 1
     if [[ "$powerAction" == "poweroff" ]]; then
         shutdown -h now &> /dev/null
@@ -129,6 +150,7 @@ try_shutdown() {
 }
 
 try_direct() {
+    command -v systemctl &> /dev/null && return 1
     command -v "$powerAction" &> /dev/null || return 1
     "$powerAction" &> /dev/null
 }

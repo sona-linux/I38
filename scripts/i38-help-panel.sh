@@ -38,12 +38,21 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from i38_tray.entries import describe_key, load_entries
 
-for entry in load_entries():
-    print('{}: {}'.format(describe_key(entry.keySpec), entry.label))
+entries = load_entries()
+for entry in entries:
+    if entry.keySpec:
+        print('{}: {}'.format(describe_key(entry.keySpec), entry.label))
+tabs = {}
+for entry in entries:
+    if entry.tab:
+        tabs.setdefault(entry.tab, []).append(entry.label)
+for tab, labels in tabs.items():
+    print('{} tab buttons: {}, Cancel'.format(tab, ', '.join(labels)))
 PY
 )" || exit 1
     mapfile -t helpText <<< "$helpOutput"
     helpText+=("Control Page Up or Control Page Down: Switch tabs" "Escape or Control g: Close the panel")
+    helpText+=("Entry shortcuts work from every tab. Actions that ask for confirmation start on No; press Alt+Y for Yes.")
 fi
 
 helpText=("Panel Keybindings" "" "Press Control+Alt+Tab to open the panel, then use these shortcuts:" "" "${helpText[@]}" "" "End of panel help. Press Control+Home to jump to the beginning.")

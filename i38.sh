@@ -714,7 +714,7 @@ write_tray_entries() {
         lockCommand="$(screenlock_command)"
     fi
     python3 - "${i3Path}/scripts" "$mod" "$lockCommand" << 'PY'
-import os
+import json
 import shlex
 import shutil
 import sys
@@ -724,40 +724,48 @@ scriptsPath = Path(sys.argv[1])
 modKey = {'Mod1': 'Alt', 'Mod4': 'Super'}[sys.argv[2]]
 lockCommand = sys.argv[3]
 sys.path.insert(0, str(scriptsPath / 'i38-tray'))
-from i38_tray.entries import entriesPath, parse_key
+from i38_tray.entries import command_found, entriesPath, legacyEntriesPath, parse_key, read_entry_tables
 from gi.repository import GLib
 
-def script(name):
-    return shlex.quote(str(scriptsPath / name))
+def script(name, *arguments):
+    return ' '.join([shlex.quote(str(scriptsPath / name))] + list(arguments))
+
+def entry(label, command, key='', tab='', confirm='', status=''):
+    fields = {'label': label, 'key': key, 'tab': tab, 'command': command, 'confirm': confirm, 'status': status}
+    return {name: value for name, value in fields.items() if value}
 
 entries = [
-    ('F1', 'Panel help', script('i38-help-panel.sh')),
-    ('w', 'Weather', script('weather.sh')),
-    ('Shift+w', 'Magic Wormhole', script('wormhole.py')),
-    ('s', 'System information', script('sysinfo.sh')),
+    entry('Panel help', script('i38-help-panel.sh'), key='F1'),
+    entry('Weather', script('weather.sh'), key='w', status=script('weather.sh', '--summary')),
+    entry('Magic Wormhole', script('wormhole.py'), key='Shift+w'),
+    entry('System information', script('sysinfo.sh'), key='s'),
 ]
 if shutil.which('remind'):
-    entries.append(('r', 'Reminders', script('reminder.sh')))
+    entries.append(entry('Reminders', script('reminder.sh'), key='r'))
 entries.extend([
-    ('n', 'Notes', script('notes.py')),
-    ('v', 'Sound manager', 'python3 ' + script('sound_manager.py')),
-    ('m', 'Password manager', script('passmanager.py')),
-])
-entries.extend([
-    (modKey + '+b', 'Battery status', script('battery_status.sh')),
-    ('Shift+b', 'Detailed battery information', script('battery_status.sh') + ' --detailed'),
-    ('p', 'Power options', script('power.sh')),
+    entry('Notes', script('notes.py'), key='n'),
+    entry('Sound manager', 'python3 ' + script('sound_manager.py'), key='v'),
+    entry('Password manager', script('passmanager.py'), key='m'),
+    entry('Battery status', script('battery_status.sh'), key=modKey + '+b'),
+    entry('Detailed battery information', script('battery_status.sh', '--detailed'), key='Shift+b'),
 ])
 if lockCommand:
-    entries.append(('Control+' + modKey + '+l', 'Lock screen', shlex.quote(lockCommand)))
+    entries.append(entry('Lock screen', shlex.quote(lockCommand), key='Control+' + modKey + '+l', tab='Power'))
+entries.extend([
+    entry('Log out', script('power.sh', 'logout'), tab='Power', confirm='Log out of the current session now?'),
+    entry('Reboot', script('power.sh', 'reboot'), tab='Power', confirm='Reboot the system now?'),
+    entry('Power off', script('power.sh', 'poweroff'), tab='Power', confirm='Power off the system now?'),
+])
 
 # Regenerate I38's entries while preserving any user-defined entries.
 startMarker = '# I38 panel entries start'
 endMarker = '# I38 panel entries end'
+header = ('# Custom panel entries go above the I38 block; see entries.toml.example in\n'
+          '# ' + str(scriptsPath / 'i38-tray') + ' for the fields.\n')
 try:
     content = entriesPath.read_text(encoding='utf-8')
 except FileNotFoundError:
-    content = '# Custom panel entries: key | label | command\n'
+    content = header
 before, marker, after = content.partition(startMarker)
 if marker:
     _, marker, after = after.partition(endMarker)
@@ -765,23 +773,49 @@ if marker:
         sys.exit('Incomplete I38 panel entries block in {}'.format(entriesPath))
     content = before + after.lstrip('\n')
 
-customKeys = set()
-for line in content.splitlines():
-    fields = [field.strip() for field in line.split('|', 2)]
-    if line.lstrip().startswith('#') or len(fields) != 3 or not all(fields):
-        continue
-    try:
-        key = parse_key(fields[0])
-        program = os.path.expanduser(shlex.split(fields[2])[0])
-    except (ValueError, IndexError):
-        continue
-    if shutil.which(program):
-        customKeys.add(key)
+try:
+    customTables = read_entry_tables(content)
+except ValueError as error:
+    backupPath = entriesPath.with_name(entriesPath.name + '.bak')
+    entriesPath.replace(backupPath)
+    print('{} could not be read ({}). It was moved to {}, and a new one was written.'.format(
+        entriesPath, error, backupPath), file=sys.stderr)
+    content, customTables = header, []
 
-generated = [' | '.join(entry) for entry in entries if parse_key(entry[0]) not in customKeys]
-content = content.rstrip() + '\n\n' + startMarker + '\n' + '\n'.join(generated) + '\n' + endMarker + '\n'
+# A working custom entry with the same key, or the same label on the same tab, replaces I38's.
+customKeys = set()
+customNames = set()
+for table in customTables:
+    command = table.get('command')
+    if not isinstance(command, str) or not command_found(command):
+        continue
+    if isinstance(table.get('key'), str) and table['key'].strip():
+        try:
+            customKeys.add(parse_key(table['key'].strip()))
+        except ValueError:
+            pass
+    if isinstance(table.get('label'), str):
+        customNames.add((table['label'].strip(), str(table.get('tab', '')).strip()))
+
+def wanted(fields):
+    if 'key' in fields and parse_key(fields['key']) in customKeys:
+        return False
+    return (fields['label'], fields.get('tab', '')) not in customNames
+
+lines = []
+for fields in entries:
+    if not wanted(fields):
+        continue
+    # A JSON string is also a valid TOML basic string.
+    lines.append('[[entry]]')
+    lines.extend('{} = {}'.format(name, json.dumps(value, ensure_ascii=False)) for name, value in fields.items())
+    lines.append('')
+content = content.rstrip() + '\n\n' + startMarker + '\n' + '\n'.join(lines) + endMarker + '\n'
 entriesPath.parent.mkdir(parents=True, exist_ok=True)
 GLib.file_set_contents(str(entriesPath), content.encode('utf-8'))
+if legacyEntriesPath.exists():
+    print('Note: {} is no longer used. Move any custom entries to {}.'.format(legacyEntriesPath, entriesPath),
+          file=sys.stderr)
 PY
 }
 
@@ -808,10 +842,14 @@ update_scripts() {
         screenlockMethod="${screenlockMethod:-pin}"
         apply_screenlock_pin
     fi
-    # Configs written before i38-tray existed never start it; only a full run rewrites the config.
+    # Configs written before i38-tray existed never start it, and entries.toml replaced entries.conf;
+    # only a full run rewrites the config and the panel entries.
     if ! grep -q 'i38-tray' "${i3Path}/config" 2> /dev/null; then
         echo "Scripts updated, but your i3 configuration does not start the I38 tray yet."
         echo "Run ${0##*/} without -u to regenerate your configuration and set up the tray."
+    elif [[ ! -f "${XDG_CONFIG_HOME:-$HOME/.config}/i38-tray/entries.toml" ]]; then
+        echo "Scripts updated, but the panel entries need regenerating in their new format."
+        echo "Run ${0##*/} without -u to regenerate your configuration and panel entries."
     fi
     exit 0
 }
