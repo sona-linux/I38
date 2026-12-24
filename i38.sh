@@ -25,7 +25,7 @@ export DIALOGOPTS='--no-lines --visit-items'
 # Fetch submodules missing after a clone without --recursive, and move them to the
 # commit this I38 checkout records (for example, after a git pull).
 if [[ -f .gitmodules && -e .git ]] && command -v git &> /dev/null ; then
-    if ! git submodule update --init --recursive ; then
+    if ! git submodule --quiet update --init --recursive ; then
         echo "Could not update submodules. Check your network connection and try again." >&2
     fi
 fi
