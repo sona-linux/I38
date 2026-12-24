@@ -13,7 +13,7 @@
 configPath="$(readlink -f "$0")"
 configPath="${configPath%/*/*}"
 
-if [[ -f "${configPath}/config" ]]; then
+if [[ -f "${configPath}/config" ]] && grep -q '^mode "panel"' "${configPath}/config"; then
     # shellcheck disable=SC2016
     mod="$(grep 'set $mod ' "${configPath}/config" | cut -d ' ' -f3)"
     mod="${mod//Mod1/Alt}"
@@ -26,19 +26,28 @@ if [[ -f "${configPath}/config" ]]; then
             -e 's/, mode "default"//g' \
             -e 's/--no-startup-id //g' \
             -e "s/\$mod/$mod/g")
+    for i in "${!helpText[@]}" ; do
+        helpText[i]="${helpText[i]//${configPath}\/scripts\//}"
+        helpText[i]="${helpText[i]/.sh/}"
+        helpText[i]="${helpText[i]/.py/}"
+    done
 else
-    exit 1
+    helpOutput="$(python3 - "${configPath}/scripts/i38-tray" << 'PY'
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from i38_tray.entries import describe_key, load_entries
+
+for entry in load_entries():
+    print('{}: {}'.format(describe_key(entry.keySpec), entry.label))
+PY
+)" || exit 1
+    mapfile -t helpText <<< "$helpOutput"
+    helpText+=("Control Page Up or Control Page Down: Switch tabs" "Escape or Control g: Close the panel")
 fi
 
-for i in "${!helpText[@]}" ; do
-    helpText[i]="${helpText[i]//${configPath}\/scripts\//}"
-    helpText[i]="${helpText[i]/.sh/}"
-    helpText[i]="${helpText[i]/.py/}"
-done
+helpText=("Panel Keybindings" "" "Press Control+Alt+Tab to open the panel, then use these shortcuts:" "" "${helpText[@]}" "" "End of panel help. Press Control+Home to jump to the beginning.")
 
-header="Panel Mode Keybindings\n\nPress Control+Alt+Tab to enter panel mode, then use these shortcuts:\n\n"
-helpText=("$header" "${helpText[@]}" "End of panel mode help. Press Control+Home to jump to the beginning.")
-
-echo -e "${helpText[@]}" | yad --text-info --show-cursor --title "I38 - Panel Mode Help" --button "Close:0" --listen
+printf '%s\n' "${helpText[@]}" | yad --text-info --show-cursor --title "I38 - Panel Help" --button "Close:0" --listen
 
 exit 0

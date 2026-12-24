@@ -22,6 +22,14 @@ defaultGenerateX=0
 # Dialog accessibility
 export DIALOGOPTS='--no-lines --visit-items'
 
+# Fetch submodules missing after a clone without --recursive, and move them to the
+# commit this I38 checkout records (for example, after a git pull).
+if [[ -f .gitmodules && -e .git ]] && command -v git &> /dev/null ; then
+    if ! git submodule update --init --recursive ; then
+        echo "Could not update submodules. Check your network connection and try again." >&2
+    fi
+fi
+
 # Check to make sure minimum requirements are installed.
 declare -a missing=()
 for i in dialog jq python3 rsync yad xdotool ; do
@@ -29,6 +37,9 @@ for i in dialog jq python3 rsync yad xdotool ; do
         missing+=("$i")
     fi
 done
+if ! command -v dbus-update-activation-environment &> /dev/null ; then
+    missing+=("dbus (dbus-update-activation-environment)")
+fi
 if ! command -v xdg-open &> /dev/null ; then
     missing+=("xdg-utils")
 fi
@@ -272,7 +283,6 @@ set_default_configuration() {
     fi
     personalModeEnabled=0
     personalModeKey="Control+Escape"
-    waytrayUseI38Config=0
 }
 
 # Personal mode helpers
@@ -549,8 +559,6 @@ screenlockOnStartup="${screenlockOnStartup:-1}"
 personalModeEnabled="${personalModeEnabled:-0}"
 personalModeKey="$personalModeKey"
 
-# WayTray configuration (0=use I38 config, 1=keep user config)
-waytrayUseI38Config="${waytrayUseI38Config:-0}"
 EOF
 
         dialog --title "I38" --msgbox "Configuration saved to $configFile\n\nYou can edit this file manually or delete it to reconfigure from scratch." 0 0
@@ -673,14 +681,22 @@ apply_screenlock_pin() {
     chmod 600 "$pinFile"
 }
 
+require_tray() {
+    if [[ ! -f scripts/i38-tray/i38-tray.py || ! -f scripts/i38-tray/i38_tray/app.py ]]; then
+        echo "The i38-tray submodule is missing. Run git submodule update --init --recursive and try again." >&2
+        return 1
+    fi
+}
+
 copy_scripts() {
     mkdir -p "${i3Path}/scripts"
     rsync -rv \
+        --exclude='.git*' \
         --exclude='__pycache__/' \
         --exclude='*.pyc' \
         --exclude='*.pyo' \
         --exclude='*.pyd' \
-        scripts/ "${i3Path}/scripts/"
+        scripts/ "${i3Path}/scripts/" || return 1
     find "${i3Path}/scripts" -type f \
         \( -name '*.pyc' -o -name '*.pyo' -o -name '*.pyd' \) \
         -delete
@@ -688,7 +704,89 @@ copy_scripts() {
         -exec rm -rf -- {} +
 }
 
+install_tray_service() {
+    python3 "${i3Path}/scripts/i38-tray/i38-tray.py" --install-service
+}
+
+write_tray_entries() {
+    local lockCommand=""
+    if screenlock_is_configured; then
+        lockCommand="$(screenlock_command)"
+    fi
+    python3 - "${i3Path}/scripts" "$mod" "$lockCommand" << 'PY'
+import os
+import shlex
+import shutil
+import sys
+from pathlib import Path
+
+scriptsPath = Path(sys.argv[1])
+modKey = {'Mod1': 'Alt', 'Mod4': 'Super'}[sys.argv[2]]
+lockCommand = sys.argv[3]
+sys.path.insert(0, str(scriptsPath / 'i38-tray'))
+from i38_tray.entries import entriesPath, parse_key
+from gi.repository import GLib
+
+def script(name):
+    return shlex.quote(str(scriptsPath / name))
+
+entries = [
+    ('F1', 'Panel help', script('i38-help-panel.sh')),
+    ('w', 'Weather', script('weather.sh')),
+    ('Shift+w', 'Magic Wormhole', script('wormhole.py')),
+    ('s', 'System information', script('sysinfo.sh')),
+]
+if shutil.which('remind'):
+    entries.append(('r', 'Reminders', script('reminder.sh')))
+entries.extend([
+    ('n', 'Notes', script('notes.py')),
+    ('v', 'Sound manager', 'python3 ' + script('sound_manager.py')),
+    ('m', 'Password manager', script('passmanager.py')),
+])
+entries.extend([
+    (modKey + '+b', 'Battery status', script('battery_status.sh')),
+    ('Shift+b', 'Detailed battery information', script('battery_status.sh') + ' --detailed'),
+    ('p', 'Power options', script('power.sh')),
+])
+if lockCommand:
+    entries.append(('Control+' + modKey + '+l', 'Lock screen', shlex.quote(lockCommand)))
+
+# Regenerate I38's entries while preserving any user-defined entries.
+startMarker = '# I38 panel entries start'
+endMarker = '# I38 panel entries end'
+try:
+    content = entriesPath.read_text(encoding='utf-8')
+except FileNotFoundError:
+    content = '# Custom panel entries: key | label | command\n'
+before, marker, after = content.partition(startMarker)
+if marker:
+    _, marker, after = after.partition(endMarker)
+    if not marker:
+        sys.exit('Incomplete I38 panel entries block in {}'.format(entriesPath))
+    content = before + after.lstrip('\n')
+
+customKeys = set()
+for line in content.splitlines():
+    fields = [field.strip() for field in line.split('|', 2)]
+    if line.lstrip().startswith('#') or len(fields) != 3 or not all(fields):
+        continue
+    try:
+        key = parse_key(fields[0])
+        program = os.path.expanduser(shlex.split(fields[2])[0])
+    except (ValueError, IndexError):
+        continue
+    if shutil.which(program):
+        customKeys.add(key)
+
+generated = [' | '.join(entry) for entry in entries if parse_key(entry[0]) not in customKeys]
+content = content.rstrip() + '\n\n' + startMarker + '\n' + '\n'.join(generated) + '\n' + endMarker + '\n'
+entriesPath.parent.mkdir(parents=True, exist_ok=True)
+GLib.file_set_contents(str(entriesPath), content.encode('utf-8'))
+PY
+}
+
 update_scripts() {
+    require_tray || exit 1
     local existingPinHash=""
     local pinFile="${i3Path}/.screenpin"
     if [[ -f "$pinFile" ]]; then
@@ -700,12 +798,20 @@ update_scripts() {
         existingPinHash="$screenlockPinHash"
     fi
     copy_scripts | dialog --backtitle "I38" --progressbox "Updating scripts..." -1 -1
+    if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
+        exit 1
+    fi
     write_i38_version
     write_desktop_shortcuts_template
     if [[ -n "$existingPinHash" ]]; then
         screenlockPinHash="$existingPinHash"
         screenlockMethod="${screenlockMethod:-pin}"
         apply_screenlock_pin
+    fi
+    # Configs written before i38-tray existed never start it; only a full run rewrites the config.
+    if ! grep -q 'i38-tray' "${i3Path}/config" 2> /dev/null; then
+        echo "Scripts updated, but your i3 configuration does not start the I38 tray yet."
+        echo "Run ${0##*/} without -u to regenerate your configuration and set up the tray."
     fi
     exit 0
 }
@@ -738,49 +844,42 @@ Xcursor.size: 48
 EOF
 }
 
-write_waytray_config() {
-    # Only create config if waytray binaries are detected
-    if ! command -v waytray-daemon &> /dev/null || ! command -v waytray &> /dev/null ; then
+write_nm_applet_autostart() {
+    # dex would start the system nm-applet.desktop without --indicator, which
+    # i38-tray cannot show, and nm-applet runs only one copy. This user override
+    # keeps dex from starting it under i3 so the i3 config can start the
+    # --indicator version. Other desktops still start it as before.
+    if [[ "$dex" -ne 0 ]] || ! command -v nm-applet &> /dev/null; then
         return 0
     fi
-
-    local waytrayConfigDir="${XDG_CONFIG_HOME:-$HOME/.config}/waytray"
-    local waytrayConfig="${waytrayConfigDir}/config.toml"
-
-    mkdir -p "${waytrayConfigDir}"
-
-    # Ask user if config already exists (unless preference already saved)
-    if [[ -f "${waytrayConfig}" ]]; then
-        if [[ -z "$waytrayUseI38Config" ]]; then
-            if yesno "Existing waytray configuration detected. Replace with I38's minimal tray-only config?\n\n(Select 'No' to keep your existing waytray configuration with all modules enabled)"; then
-                waytrayUseI38Config=0
-            else
-                waytrayUseI38Config=1
-            fi
-        fi
-        if [[ $waytrayUseI38Config -ne 0 ]]; then
-            return 0  # User wants to keep existing config
-        fi
+    local systemFile="/etc/xdg/autostart/nm-applet.desktop"
+    local autostartPath="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+    local userFile="${autostartPath}/nm-applet.desktop"
+    local marker="# Generated by I38: hides nm-applet from dex under i3 so I38 can start nm-applet --indicator."
+    if [[ ! -f "$systemFile" ]]; then
+        return 0
     fi
-
-    # Create I38's minimal tray-only config
-    cat << 'EOF' > "${waytrayConfig}"
-# WayTray Configuration - Generated by I38
-# I38 provides its own battery, weather, and system info utilities
-# This config enables ONLY the system tray (SNI) functionality
-
-[modules]
-order = ["tray"]
-
-[modules.tray]
-enabled = true
-
-[notifications]
-enabled = true
-timeout_ms = 5000
-EOF
-
-    return 0
+    # Leave an override the user wrote themselves alone.
+    if [[ -f "$userFile" ]] && ! grep -qxF "$marker" "$userFile"; then
+        return 0
+    fi
+    mkdir -p "$autostartPath"
+    {
+        echo "$marker"
+        awk '
+            /^\[/ { if (inEntry && !done) { print "NotShowIn=i3;"; done = 1 } inEntry = ($0 == "[Desktop Entry]") }
+            inEntry && /^NotShowIn=/ && !done {
+                value = substr($0, 11)
+                if (value != "" && value !~ /;$/) value = value ";"
+                if (value !~ /(^|;)i3;/) value = value "i3;"
+                print "NotShowIn=" value
+                done = 1
+                next
+            }
+            { print }
+            END { if (inEntry && !done) print "NotShowIn=i3;" }
+        ' "$systemFile"
+    } > "$userFile"
 }
 
 i38_current_commit() {
@@ -823,6 +922,8 @@ while getopts "${args}" i ; do
         X) write_xprofile; exit 0;;
     esac
 done
+
+require_tray || exit 1
 
 if [[ $defaultConfig -eq 1 ]]; then
     set_default_configuration
@@ -1195,20 +1296,23 @@ if [[ -d "${i3Path}" ]]; then
     yesno "This will replace your existing configuration at ${i3Path}. Do you want to continue?" || exit 0
 fi
 
-# Configure waytray if available
-write_waytray_config
-
 # Create the i3 configuration directory.
 mkdir -p "${i3Path}"
-write_i38_version
 write_desktop_shortcuts_template
 write_i38_xresources
+write_nm_applet_autostart
 # Move scripts into place
 if [[ $defaultConfig -eq 1 ]]; then
-    copy_scripts > /dev/null
+    copy_scripts > /dev/null || exit 1
 else
     copy_scripts | dialog --backtitle "I38" --progressbox "Moving scripts into place and writing config..." -1 -1
+    if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
+        exit 1
+    fi
 fi
+install_tray_service || exit 1
+write_tray_entries || exit 1
+write_i38_version
 apply_screenlock_pin
 update_personal_customizations
 
@@ -1416,73 +1520,10 @@ if [[ ${#kbd[@]} -gt 1 ]]; then
     echo "bindsym Mod4+space exec ${i3Path}/scripts/keyboard.sh cycle ${kbd[*]}" >> "${i3Path}/config"
 fi
 
-# Create panel mode
+# Open the panel
 cat << EOF >> "${i3Path}/config"
-# Enter Panel Mode
-bindsym Control+Mod1+Tab mode "panel"
-mode "panel" {
-    # Panel mode keybindings help bound to F1
-    bindsym F1 exec ${i3Path}/scripts/i38-help-panel.sh, mode "default"
-
-    # Weather information bound to w
-    bindsym w exec --no-startup-id ${i3Path}/scripts/weather.sh, mode "default"
-    
-    # Magic wormhole bound to shift+W
-    bindsym Shift+w exec --no-startup-id ${i3Path}/scripts/wormhole.py, mode "default"
-
-$(if command -v waytray &> /dev/null ; then
-    echo "    # System tray bound to t"
-    echo "    bindsym t exec --no-startup-id waytray, mode \"default\""
-    echo "    "
-fi)
-    # System information bound to s
-    bindsym s exec --no-startup-id ${i3Path}/scripts/sysinfo.sh, mode "default"
-
-$(if command -v remind &> /dev/null ; then
-    echo "# Reminders bound to r"
-    echo "bindsym r exec --no-startup-id ${i3Path}/scripts/reminder.sh, mode \"default\""
-fi)
-
-    # Simple notes system bound to n
-    bindsym n exec --no-startup-id ${i3Path}/scripts/notes.py, mode "default"
-
-    # Network connections bound to Shift+n
-    bindsym Shift+n exec --no-startup-id python3 ${i3Path}/scripts/network.py, mode "default"
-
-    # I38 Sound Manager bound to v
-    bindsym v exec --no-startup-id python3 ${i3Path}/scripts/sound_manager.py, mode "default"
-
-    # Password manager bound to m
-    bindsym m exec --no-startup-id ${i3Path}/scripts/passmanager.py, mode "default"
-
-$(if command -v blueman-manager &> /dev/null ; then
-    echo "# Bluetooth bound to b"
-    echo "bindsym b exec --no-startup-id blueman-manager, mode \"default\""
-fi)
-
-    # Quick battery status bound to the configured mod key+b
-    bindsym \$mod+b exec --no-startup-id ${i3Path}/scripts/battery_status.sh, mode "default"
-
-    # Detailed battery information bound to Shift+b
-    bindsym Shift+b exec --no-startup-id ${i3Path}/scripts/battery_status.sh --detailed, mode "default"
-
-    # Power options bound to p
-    bindsym p exec --no-startup-id ${i3Path}/scripts/power.sh, mode "default"
-
-$(if screenlock_is_configured; then
-    if [[ "$screenlockMethod" == "i38lock" ]]; then
-        echo "    # Screen lock (I38Lock secure PAM locker)"
-    else
-        echo "    # Screen lock (I38 PIN privacy screen)"
-    fi
-    echo "    bindsym Control+\$mod+l exec --no-startup-id $(screenlock_command), mode \"default\""
-    echo "    "
-fi)
-
-    # Exit panel mode without any action
-    bindsym Escape mode "default"
-    bindsym Control+g mode "default"
-}
+# Open or close the panel. gdbus is much faster than starting Python; fall back when it is missing.
+bindsym Control+Mod1+Tab exec --no-startup-id sh -c 'gdbus call --session --dest org.stormux.I38Tray --object-path /org/stormux/I38Tray --method org.gtk.Actions.Activate toggle "[]" "{}" > /dev/null 2>&1 || exec python3 "\$1" --toggle' sh "${i3Path}/scripts/i38-tray/i38-tray.py"
 EOF
 
 # Create ratpoison mode if requested.
@@ -1612,14 +1653,15 @@ fi
 if [[ $udiskie -eq 0 ]]; then
     echo 'exec --no-startup-id udiskie'
 fi
-# Notification daemon
-if [[ -x "/usr/lib/xfce4/notifyd/xfce4-notifyd" ]]; then
-    echo 'exec_always --no-startup-id /usr/lib/xfce4/notifyd/xfce4-notifyd'
-elif [[ -x "/usr/lib/notification-daemon-1.0/notification-daemon" ]]; then
-    echo 'exec_always --no-startup-id /usr/lib/notification-daemon-1.0/notification-daemon -r'
-elif [[ -x "/usr/libexec/notification-daemon" ]]; then
-    # Work around for weird Void Linux stuff
-    echo 'exec_always --no-startup-id /usr/libexec/notification-daemon -r'
+# I38 system tray and notification server
+echo "exec_always --no-startup-id sh -c 'dbus-update-activation-environment DISPLAY XAUTHORITY; exec python3 \"\$1\" --reload' sh \"${i3Path}/scripts/i38-tray/i38-tray.py\""
+# NetworkManager applet, shown in i38-tray. Without --indicator i38-tray cannot show it.
+if command -v nm-applet &> /dev/null; then
+    echo 'exec --no-startup-id nm-applet --indicator'
+fi
+# Bluetooth applet, shown in i38-tray. Only one copy runs, so dex starting it too is harmless.
+if command -v blueman-applet &> /dev/null; then
+    echo 'exec --no-startup-id blueman-applet'
 fi
 if command -v remind &> /dev/null && command -v notify-send &> /dev/null ; then
     echo "exec_always --no-startup-id ${i3Path}/scripts/launch_remind.sh"
@@ -1637,10 +1679,6 @@ if screenlock_is_configured && [[ "${screenlockAutolockSeconds:-0}" -gt 0 ]] && 
 fi
 if screenlock_is_configured && [[ "${screenlockOnStartup:-1}" -eq 0 ]]; then
     echo "exec --no-startup-id bash -c 'sleep 2; $(screenlock_command)'"
-fi
-# WayTray system tray daemon
-if command -v waytray-daemon &> /dev/null ; then
-    echo 'exec_always --no-startup-id bash -c "pgrep -x waytray-daemon > /dev/null || waytray-daemon"'
 fi
 case "${fileBrowser##*/}" in
     thunar|pcmanfm|pcmanfm-qt)

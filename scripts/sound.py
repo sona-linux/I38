@@ -21,6 +21,9 @@ i3 = i3ipc.Connection()
 # Track the current mode so we know what we're exiting from
 currentMode = 'default'
 
+PANEL_OPEN_SOUND = 'play -nqV0 synth 0.05 pluck F3 norm -8 : synth 0.05 pluck C4 norm -8 : synth 0.05 pluck F4 norm -8 : synth 0.05 pluck C5 norm -8'
+PANEL_CLOSE_SOUND = 'play -nqV0 synth 0.05 pluck C5 norm -8 : synth 0.05 pluck F4 norm -8 : synth 0.05 pluck C4 norm -8 : synth 0.05 pluck F3 norm -8'
+
 def play_sound_async(command):
     """Play a sound asynchronously without blocking i3's event loop"""
     try:
@@ -37,11 +40,8 @@ def play_sound_async(command):
 
 def on_new_window(self,i3):
     try:
-        windowName = getattr(i3.container, 'name', None)
-        windowClass = getattr(i3.container, 'window_class', None)
-        # Special notification sound for notification daemon (it has its own sound)
-        if windowName == 'xfce4-notifyd' or windowClass == 'xfce4-notifyd':
-            play_sound_async('play -nqV0 synth .05 sq 1800 tri 2400 delay 0 .03 remix - repeat 2 echo .55 0.7 20 1 norm -12')
+        if getattr(i3.container, 'window_class', None) == 'I38-tray':
+            play_sound_async(PANEL_OPEN_SOUND)
         else:
             play_sound_async('play -nqV0 synth .25 sin 440:880 sin 480:920 remix - norm -3 pitch -500')
     except Exception:
@@ -55,12 +55,9 @@ def on_close_window(self,i3):
         if container is None:
             return
 
-        # Fast checks with immediate bailout on any issue
-        windowName = getattr(container, 'name', None)
-        windowClass = getattr(container, 'window_class', None)
-
-        # Skip sound only for notification daemon (it has its own sound)
-        if windowName != 'xfce4-notifyd' and windowClass != 'xfce4-notifyd':
+        if getattr(container, 'window_class', None) == 'I38-tray':
+            play_sound_async(PANEL_CLOSE_SOUND)
+        else:
             play_sound_async('play -nqV0 synth .25 sin 880:440 sin 920:480 remix - norm -3 pitch -500')
     except Exception:
         # Silently ignore any errors - better no sound than blocking i3
@@ -82,7 +79,7 @@ def on_mode(self,event):
         elif currentMode == 'personal':
             play_sound_async('play -nqV0 synth pl E3 pl B3 remix - fade h 0 .25 .2 overdrive riaa norm -12 reverse')
         elif currentMode == 'panel':
-            play_sound_async('play -nqV0 synth 0.05 pluck C5 norm -8 : synth 0.05 pluck F4 norm -8 : synth 0.05 pluck C4 norm -8 : synth 0.05 pluck F3 norm -8')
+            play_sound_async(PANEL_CLOSE_SOUND)
         elif currentMode == 'bypass':
             play_sound_async('play -nqV0 synth .1 saw 1200 saw 700 delay 0 .04 remix - norm -6')
         else:
@@ -90,7 +87,7 @@ def on_mode(self,event):
             play_sound_async('play -qV0 "|sox -np synth .07 sq 400" "|sox -np synth .5 sq 800" fade h 0 .5 .5 norm -20 reverse')
     else:
         # Entering panel or any other mode
-        play_sound_async('play -nqV0 synth 0.05 pluck F3 norm -8 : synth 0.05 pluck C4 norm -8 : synth 0.05 pluck F4 norm -8 : synth 0.05 pluck C5 norm -8')
+        play_sound_async(PANEL_OPEN_SOUND)
 
     # Update current mode tracker
     currentMode = mode

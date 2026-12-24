@@ -138,6 +138,7 @@ prompt_install_choice() {
 }
 
 check_required_dependencies() {
+    command_exists dbus-update-activation-environment || add_missing_package dbus
     command_exists dialog || add_missing_package dialog
     command_exists i3 || add_missing_package i3-wm
     command_exists jq || add_missing_package jq
@@ -213,7 +214,9 @@ add_optional_dependencies() {
     command_exists xset || add_install_package xorg-xset
 
     echo "Skipping optional packages that need manual choice or are intentionally not installed automatically:"
+    echo "  blueman (Bluetooth applet; only useful with Bluetooth hardware)"
     echo "  dex"
+    echo "  network-manager-applet (installs NetworkManager, which may conflict with another network manager)"
     echo "  tesseract"
     echo "  xzoom"
 }

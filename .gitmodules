@@ -1,0 +1,3 @@
+[submodule "scripts/i38-tray"]
+	path = scripts/i38-tray
+	url = https://git.stormux.org/storm/i38-tray

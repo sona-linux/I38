@@ -316,7 +316,7 @@ view_today() {
 
 
 if ! command -v remind &> /dev/null ; then
-    error "Please install remind. For notifications, please make sure to have notification-daemon and notify-send as well. Run i38.sh to regenerate your i3 config after the needed components are installed."
+    error "Please install remind and notify-send for reminder notifications. Run i38.sh to regenerate your i3 config after the needed components are installed."
     exit 1
 fi
 

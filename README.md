@@ -18,6 +18,7 @@ An uppercase I looks like a 1, 3 from i3, and 8 because the song [We Are 138](ht
 
 Required for the setup script and generated I38 configuration:
 
+- dbus: For session D-Bus and the tray's notification service.
 - dialog: For terminal setup prompts.
 - i3-wm: The i3 window manager.
 - jq: For reading i3 state.
@@ -35,19 +36,19 @@ Optional features use these packages when installed:
 
 - acpi: For battery status. Battery status works without it, but the battery monitor with sound alerts requires it.
 - bc: For the system information panel.
+- blueman: For Bluetooth. I38 starts `blueman-applet` in the system tray.
 - dex: Alternative method for auto starting applications.
 - i38lock: Secure accessible screen locker, packaged in the Stormux repository and available at https://git.stormux.org/storm/i38lock. It requires Cthulhu or Orca 50 or newer for screen reader feedback.
 - libnotify: For sending notifications.
 - magic-wormhole: For file sharing with the Magic Wormhole panel.
-- networkmanager: For the network panel. Requires NetworkManager/libnm 1.30 or newer and its `NM-1.0` GObject introspection data.
-- notification-daemon or xfce4-notifyd: To display notifications. xfce4-notifyd is used when both are installed.
+- network-manager-applet: For managing network connections from the system tray. I38 starts `nm-applet --indicator` when it is installed. When dex autostart is enabled, setup also writes `~/.config/autostart/nm-applet.desktop` so dex does not start a second copy under i3; other desktops are unaffected.
 - pamixer: For the mute and unmute script.
 - pcmanfm: Graphical file manager.
 - playerctl: For music controls.
 - python-pillow, python-pytesseract, python-pyperclip, scrot, tesseract, and tesseract-data-eng: For OCR.
 - python-pulsectl: For I38 Sound Manager. Requires GTK3 and a running PulseAudio server, or PipeWire with pipewire-pulse. PulseAudio client tools (`pactl` 16 or newer) enable advanced controls.
 - python-pyudev: For USB connection and removal alerts.
-- remind: For reminder notifications. Automatic reminders also require a notification daemon and notify-send.
+- remind: For reminder notifications. Automatic reminders also require notify-send.
 - sox: For sounds.
 - speech-dispatcher: Provides `spd-say` for I38's spoken announcements, such as USB alerts, OCR, and configuration reloads.
 - udiskie: For automatically mounting removable storage.
@@ -94,6 +95,15 @@ The helper checks I38's required packages, asks which missing provider applicati
 
 ### Setup
 
+Clone I38 with its bundled system tray:
+
+```bash
+git clone --recurse-submodules https://git.stormux.org/storm/I38
+cd I38
+```
+
+For an existing checkout, run `git submodule update --init --recursive` before setup.
+
 I38 detects your browser, file manager, and text editor and lets you choose which to bind to their launch keys. It also creates bindings for pidgin and mumble if they are installed, and you can add custom applications with your own keybindings.
 
 The screen reader choices are Cthulhu, Orca, and None. If no supported screen reader is installed, I38 assumes None and skips screen reader startup. Setup also asks about the window title font size, the screen lock method, USB alerts, and other optional features.
@@ -102,7 +112,11 @@ Setup can save your answers to `I38_preferences.conf` in the current directory. 
 
 Default configuration mode (`-d` and `-D`) uses I38Lock when it is installed and supported. In that case I38 locks on startup and autolocks after 5 minutes when `xprintidle` is available.
 
+Setup automatically installs i38-tray's per-user D-Bus notification activation service under `$XDG_DATA_HOME/dbus-1/services` (normally `~/.local/share/dbus-1/services`) and configures i3 to start the tray. This also changes the notification service used for D-Bus activation in other desktop sessions for the same user. Log out and back in after switching from another tray or notification daemon, and disable any competing daemons you have configured to start separately.
+
 ### Updating
+
+After `git pull`, run `git submodule update --init --recursive` to check out the tray version used by I38.
 
 `./i38.sh -u` copies the latest scripts into your installation. It does not change your i3 configuration, so new keybindings and startup entries are not added. To get those, regenerate the configuration by running `./i38.sh` again, then reload i3 with `i3-msg reload`, or enter Ratpoison Mode and press Control+semicolon.
 
@@ -114,11 +128,10 @@ I38 is an adaptation of the old Strychnine project which was based on the Ratpoi
 When creating I38, I really wanted to port that functionality over, because it is very powerful and allows for lots and lots of shortcuts while minimizing collisions between shortcuts. So, for example, if you have chosen brave as your web browser, and selected alt+escape as your ratpoison mode key, you can quickly launch brave by pressing alt+escape followed by the letter w.
 
 - Ratpoison Mode: Entered with the key chosen during setup. Launches applications and I38 tools.
-- Panel Mode: Entered with Control+Alt+Tab. Holds items a traditional desktop keeps in its panel, such as notes, weather, network, sound, battery, and power options.
 - Bypass Mode: Mod+Shift+BackSpace passes all keys directly to the focused application, for applications that need many keyboard shortcuts of their own. Press Mod+Shift+BackSpace again to return to the default mode.
 - Personal Mode: An optional mode for your own keybindings, described below.
 
-In Ratpoison, Panel, and Personal Mode, F1 lists that mode's keybindings, and Escape or Control+g leaves the mode.
+In Ratpoison and Personal Mode, F1 lists that mode's keybindings, and Escape or Control+g leaves the mode.
 
 ### Personal Mode
 
@@ -149,7 +162,8 @@ All scripts live in `scripts/` and are installed to `~/.config/i3/scripts/`. The
 - Screen reader support: Starts Cthulhu or Orca, with keys to restart or toggle it, and Braille through XBrlAPI. When Cthulhu is running, I38 leaves workspace switch and window move announcements to Cthulhu; otherwise I38 speaks them itself (`announce_workspace.sh`, `announce_i3.py`).
 - Sounds: Window, workspace, and mode sounds (`sound.py`), plus optional USB connection and removal alerts that speak the device name (`usb_notifications.py`).
 - Launching: Accessible application menu (`menu.py`), run dialog (`run_dialog.py`), and the I38 Desktop dialog (`desktop.py`) with a desktop shortcut creator that supports files, folders, applications, web links, and Windows programs through Wine (`shortcut_creator.py`, `shortcuts.py`).
-- Panels: Network (`network.py`, `network_backend.py`), experimental Sound Manager (`sound_manager.py`), notes (`notes.py`), passwords using `pass` (`passmanager.py`), reminders (`reminder.sh`), weather, system information, battery, power options, and Magic Wormhole file transfer (`wormhole.py`).
+- Panels: Experimental Sound Manager (`sound_manager.py`), notes (`notes.py`), passwords using `pass` (`passmanager.py`), reminders (`reminder.sh`), weather, system information, battery, power options, and Magic Wormhole file transfer (`wormhole.py`).
+- Panel, system tray and notifications: Control+Alt+Tab opens or closes i38-tray, which provides launchers for I38 tools, keyboard-accessible tray applications, notification popups and notification history. F1 shows the panel's keybindings. Escape or Control+g closes the panel.
 - Productivity: Clipboard history (`i38-clipboard.py`), bookmarks (`bookmarks.sh`), window list (`window_list.sh`), and an AI assistant using Claude Code or Ollama, with optional voice input (`ai.py`).
 - Accessibility tools: OCR of the screen (`ocr.py`), brightness control and screen curtain (`screen_controller.sh`), xzoom magnifier, larger mouse cursor, and a key to move the pointer to the focused window (`find_mouse.sh`).
 - Screen lock: I38Lock, a PAM-backed locker, or the legacy PIN lock, which is a privacy screen only and not a secure lock (`screenlock.sh`, `screenlock_autolock.sh`).
@@ -216,15 +230,11 @@ The OCR regression can also exercise the installed Tesseract engine using genera
 I38_NATIVE_OCR_TEST=1 python3 -B -m unittest discover -s tests -p test_ocr.py -v
 ```
 
-The network tests that use a private D-Bus session, and the GUI checks, need extra setup. Each runs on a private display and session bus and never changes host connections or uses the desktop's audio server. The GUI checks need Xvfb; the sound check also needs PipeWire, WirePlumber, and PulseAudio client tools.
+The sound GUI check needs extra setup. It runs on a private display and session bus and never uses the desktop's audio server. It needs Xvfb, PipeWire, WirePlumber, and PulseAudio client tools.
 
 ```bash
-dbus-run-session -- env I38_PRIVATE_NETWORK_TEST=1 python3 -B -m unittest discover -s tests -p test_network.py -v
-xvfb-run -a dbus-run-session -- env -u AT_SPI_BUS_ADDRESS I38_PRIVATE_NETWORK_GUI_TEST=1 python3 -B tests/native_network_gui.py -v
 I38_PRIVATE_SOUND_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_sound_manager.py
 ```
-
-Adding `I38_NETWORK_LIVE_READONLY_TEST=1` to the network GUI check's environment also reads from the running NetworkManager and polkit services, without activating, disconnecting, scanning, or modifying anything.
 
 Automated checks do not prove audible output, speech, Braille, or physical key behavior. Test changes live with Cthulhu and Orca. The desktop shortcut creator has no automated checks.
 
