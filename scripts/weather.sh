@@ -503,8 +503,7 @@ print_summary() {
 }
 
 if [[ $summaryMode -eq 1 ]]; then
-    # The panel runs this unattended, so the location is only detected once the window is opened.
-    fetch_weather_data &> /dev/null
+    { get_location; fetch_weather_data; } &> /dev/null
     print_summary
     exit 0
 fi
