@@ -11,6 +11,8 @@ import unittest
 
 if os.environ.get('I38_PRIVATE_CLIPBOARD_TEST') != '1':
     raise SystemExit('Set I38_PRIVATE_CLIPBOARD_TEST=1 and use a private display. This test changes the clipboard.')
+# Otherwise the private i3 tries to use the socket of the i3 this is run from.
+os.environ.pop('I3SOCK', None)
 
 from test_clipboard import HistoryTests, clipboard
 

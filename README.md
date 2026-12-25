@@ -248,6 +248,12 @@ The weather settings check uses a private display and a fake network. It needs X
 I38_PRIVATE_WEATHER_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_weather.py
 ```
 
+The keyboard check for the notes application and run dialog needs Xvfb, i3, and xdotool.
+
+```bash
+I38_PRIVATE_KEYBOARD_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_keyboard.py
+```
+
 Automated checks do not prove audible output, speech, Braille, or physical key behavior. Test changes live with Cthulhu and Orca. The desktop shortcut creator has no automated checks.
 
 ### AI-assisted contributions

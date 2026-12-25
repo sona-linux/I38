@@ -12,6 +12,8 @@ import unittest
 
 if os.environ.get('I38_PRIVATE_WEATHER_TEST') != '1':
     raise SystemExit('Set I38_PRIVATE_WEATHER_TEST=1 and use a private display. This test types into windows.')
+# Otherwise the private i3 tries to use the socket of the i3 this is run from.
+os.environ.pop('I3SOCK', None)
 
 scriptPath = Path(__file__).resolve().parents[1] / 'scripts/weather.sh'
 FAKE_CURL = '''#!/usr/bin/env bash

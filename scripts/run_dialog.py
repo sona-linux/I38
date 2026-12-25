@@ -37,6 +37,10 @@ MAX_HISTORY_ENTRIES = 50
 MAX_RESULTS = 100
 PATH_PREFIXES = ("/", "./", "../", "~/")
 RESULT_FEEDBACK_DELAY_MS = 150
+SELECTION_KEYS = (
+	Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Home, Gdk.KEY_End, Gdk.KEY_Page_Up, Gdk.KEY_Page_Down,
+	Gdk.KEY_KP_Up, Gdk.KEY_KP_Down, Gdk.KEY_KP_Home, Gdk.KEY_KP_End, Gdk.KEY_KP_Page_Up, Gdk.KEY_KP_Page_Down,
+)
 RESULT_SOUND = ["play", "-nqV0", "synth", "0.05", "saw", "300:1200", "vol", "0.20"]
 
 
@@ -263,6 +267,9 @@ class RunDialog(Gtk.Window):
 			if app.should_show() and app.get_id()
 		}
 		self.results = []
+		# True once the user picks a suggestion with the arrow keys. GTK also selects a
+		# row when Tab reaches the list, which must not count as a choice.
+		self.result_chosen = False
 		self.last_feedback_count = None
 		self.pending_feedback_count = None
 		self.feedback_timeout_id = None
@@ -317,7 +324,7 @@ class RunDialog(Gtk.Window):
 		window_accessible.set_name(APP_NAME)
 		window_accessible.set_description(
 			"Type to find commands and applications. Type a path to browse files. "
-			"Use up and down arrows to select a result, Tab to insert the selected result, "
+			"Use up and down arrows to select a result, then Tab to insert it, "
 			"and Enter to open it."
 		)
 		self.entry.get_accessible().set_name("Command, application, or file")
@@ -345,6 +352,7 @@ class RunDialog(Gtk.Window):
 			self.store.append((result.label, result.detail))
 
 		self.view.get_selection().unselect_all()
+		self.result_chosen = False
 		self.schedule_result_feedback(len(self.results))
 
 	def set_status(self, message):
@@ -523,10 +531,12 @@ class RunDialog(Gtk.Window):
 		self.refresh_results()
 
 	def on_entry_activate(self, _entry):
-		self.activate(self.selected_result())
+		self.activate(self.selected_result() if self.result_chosen else None)
 
 	def on_open_clicked(self, _button):
-		self.activate(self.selected_result())
+		# Typed text wins over a row that was only selected by tabbing through the list.
+		use_row = self.result_chosen or not self.entry.get_text().strip()
+		self.activate(self.selected_result() if use_row else None)
 
 	def on_row_activated(self, _view, path, _column):
 		self.activate(self.results[path.get_indices()[0]])
@@ -535,13 +545,11 @@ class RunDialog(Gtk.Window):
 		if event.keyval in (Gdk.KEY_Down, Gdk.KEY_Up):
 			self.view.grab_focus()
 			if self.results:
+				self.result_chosen = True
 				if event.keyval == Gdk.KEY_Up:
 					self.view.get_selection().select_path(len(self.results) - 1)
 				else:
 					self.view.get_selection().select_path(0)
-			return True
-		if event.keyval == Gdk.KEY_Tab:
-			self.insert_selected_result()
 			return True
 		return False
 
@@ -552,10 +560,16 @@ class RunDialog(Gtk.Window):
 			self.entry.backspace()
 			return True
 
-		if event.keyval == Gdk.KEY_Tab:
+		# After a choice Tab inserts it. Otherwise it moves on to the buttons as usual.
+		if event.keyval == Gdk.KEY_Tab and self.result_chosen:
 			self.insert_selected_result()
 			self.entry.grab_focus()
+			self.entry.set_position(-1)
 			return True
+
+		if event.keyval in SELECTION_KEYS and self.results:
+			self.result_chosen = True
+			return False
 
 		if event.string and event.string.isprintable():
 			self.entry.grab_focus()

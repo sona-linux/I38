@@ -245,6 +245,8 @@ class JotApp(Gtk.Application):
         self.notesView = Gtk.TreeView(model=self.notesStore)
         self.notesView.set_activate_on_single_click(False)
         self.notesView.connect("row-activated", self.on_row_activated)
+        self.notesView.connect("key-press-event", self.on_list_key_press)
+        self.notesView.get_accessible().set_name("Notes")
         
         # Improve keyboard navigation in the tree view
         self.notesView.set_can_focus(True)
@@ -283,6 +285,7 @@ class JotApp(Gtk.Application):
         self.newNoteEntry = Gtk.Entry()
         self.newNoteEntry.set_placeholder_text("Type a new note and press Enter")
         self.newNoteEntry.connect("activate", self.on_entry_activate)
+        self.newNoteEntry.get_accessible().set_name("New note")
         self.newNoteEntry.set_can_focus(True)
         entryBox.pack_start(self.newNoteEntry, True, True, 0)
         
@@ -446,23 +449,8 @@ class JotApp(Gtk.Application):
     
     def setup_actions(self):
         """Set up keyboard shortcuts"""
-        # Delete selected note
-        deleteAction = Gio.SimpleAction.new("delete", None)
-        deleteAction.connect("activate", self.on_delete_clicked)
-        self.add_action(deleteAction)
-        self.set_accels_for_action("app.delete", ["Delete"])
-        
-        # Toggle lock on selected note
-        lockAction = Gio.SimpleAction.new("lock", None)
-        lockAction.connect("activate", self.on_lock_toggled)
-        self.add_action(lockAction)
-        self.set_accels_for_action("app.lock", ["l"])
-        
-        # Copy note to clipboard
-        copyAction = Gio.SimpleAction.new("copy", None)
-        copyAction.connect("activate", self.on_copy_clicked)
-        self.add_action(copyAction)
-        self.set_accels_for_action("app.copy", ["<Control>c"])
+        # Delete, l and Control+c are handled by the list itself (on_list_key_press).
+        # As application shortcuts they would also take those keys away from text fields.
         
         # Switch to notes tab
         notesTabAction = Gio.SimpleAction.new("notes_tab", None)
@@ -476,11 +464,30 @@ class JotApp(Gtk.Application):
         self.add_action(settingsTabAction)
         self.set_accels_for_action("app.settings_tab", ["<Alt>2"])
         
-        # Quit application
-        quitAction = Gio.SimpleAction.new("quit", None)
-        quitAction.connect("activate", lambda a, p: self.quit())
-        self.add_action(quitAction)
-        self.set_accels_for_action("app.quit", ["Escape"])
+        # Escape quits from the main window only. In the edit dialog it cancels the edit.
+        self.window.connect("key-press-event", self.on_window_key_press)
+    
+    def on_window_key_press(self, window, event):
+        """Quit when Escape is pressed"""
+        if event.keyval == Gdk.KEY_Escape:
+            self.quit()
+            return True
+        return False
+    
+    def on_list_key_press(self, view, event):
+        """Keyboard shortcuts for the selected note"""
+        modifiers = event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK
+                                   | Gdk.ModifierType.MOD4_MASK)
+        if event.keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete) and not modifiers:
+            self.on_delete_clicked(None, None)
+            return True
+        if event.keyval == Gdk.KEY_l and not modifiers:
+            self.on_lock_toggled(None, None)
+            return True
+        if event.keyval in (Gdk.KEY_c, Gdk.KEY_C) and modifiers == Gdk.ModifierType.CONTROL_MASK:
+            self.on_copy_clicked()
+            return True
+        return False
     
     def show_status_message(self, message):
         """Show a message in the statusbar"""
@@ -697,12 +704,16 @@ class JotApp(Gtk.Application):
     
     def delete_note(self, noteId):
         """Delete a note by ID without confirmation"""
+        row = next((index for index, note in enumerate(self.notesStore) if note[0] == noteId), 0)
         try:
             cursor = self.conn.cursor()
             cursor.execute("DELETE FROM notes WHERE id = ?", (noteId,))
             self.conn.commit()
             
             self.populate_notes()
+            # Stay at the same place in the list.
+            if len(self.notesStore):
+                self.notesView.set_cursor(min(row, len(self.notesStore) - 1))
             self.show_status_message("Note deleted")
         except sqlite3.Error as e:
             self.show_status_message(f"Error deleting note: {e}")
@@ -765,6 +776,8 @@ class JotApp(Gtk.Application):
         textView = Gtk.TextView.new_with_buffer(textBuffer)
         textView.set_wrap_mode(Gtk.WrapMode.WORD)
         textView.set_can_focus(True)
+        textView.set_accepts_tab(False)
+        label.set_mnemonic_widget(textView)
         
         scrolled.add(textView)
         entryBox.pack_start(scrolled, True, True, 0)
