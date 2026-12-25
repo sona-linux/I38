@@ -29,6 +29,8 @@ fi
 
 if ! grep -q "class=\"$class\"" "$scratchConfig"; then
     echo "for_window [class=\"$class\"] move to scratchpad" >> "$scratchConfig"
+    # i3 only applies the new rule after it reads its config again.
+    i3-msg reload
     notify-send "Added window class $class to scratchpad"
 fi
 i3-msg "[class=\"$class\"] move to scratchpad"

@@ -16,6 +16,7 @@ import argparse
 import os
 import socket
 import sys
+import tempfile
 from pathlib import Path
 
 import gi
@@ -79,7 +80,7 @@ class History:
 		for callback in self.changed_callbacks:
 			callback(self.items)
 
-	def add(self, item, is_from_selection=False):
+	def add(self, item):
 		if item is None:
 			return
 
@@ -90,13 +91,7 @@ class History:
 		if item in self.items:
 			self.items.remove(item)
 
-		last_item = self.items[0] if self.items else None
-		if is_from_selection and last_item is not None and (
-			item.startswith(last_item) or item.endswith(last_item)
-		):
-			self.items[0] = item
-		else:
-			self.items.insert(0, item)
+		self.items.insert(0, item)
 
 		if len(self.items) > MAX_ELEMENTS:
 			self.items = self.items[:MAX_ELEMENTS]
@@ -104,14 +99,26 @@ class History:
 		self.save()
 		self.notify_changed()
 
-	def clear(self):
-		self.items = []
-		self.save()
+	def remove(self, item):
+		"""Remove one entry. Return whether the change reached the disk."""
+		if item in self.items:
+			self.items.remove(item)
+		saved = self.save()
 		self.notify_changed()
+		return saved
+
+	def clear(self):
+		"""Remove every entry. Return whether the change reached the disk."""
+		self.items = []
+		saved = self.save()
+		self.notify_changed()
+		return saved
 
 	def load(self):
 		path = history_path()
 		try:
+			# Entries can be passwords. Older versions left the file world readable.
+			path.chmod(0o600)
 			with path.open("rb") as file:
 				length = file.readline()
 				while length:
@@ -119,7 +126,13 @@ class History:
 						bytes_to_read = int(length)
 					except ValueError:
 						break
-					self.items.append(file.read(bytes_to_read).decode("UTF-8"))
+					if bytes_to_read < 0:
+						break
+					data = file.read(bytes_to_read)
+					try:
+						self.items.append(data.decode("UTF-8"))
+					except UnicodeDecodeError:
+						pass
 					file.read(1)
 					length = file.readline()
 		except OSError:
@@ -127,15 +140,26 @@ class History:
 
 	def save(self):
 		path = history_path()
+		temp_name = None
 		try:
 			path.parent.mkdir(parents=True, exist_ok=True)
-			with path.open("wb") as file:
+			# mkstemp files are readable only by their owner. Replacing the old file
+			# in one step means a crash cannot leave a half written history.
+			descriptor, temp_name = tempfile.mkstemp(prefix=".history-", dir=str(path.parent))
+			with os.fdopen(descriptor, "wb") as file:
 				for item in self.items:
 					encoded = item.encode("UTF-8")
 					file.write(str(len(encoded)).encode("UTF-8") + b"\n")
 					file.write(encoded + b"\n")
+			os.replace(temp_name, str(path))
+			return True
 		except OSError:
-			pass
+			if temp_name is not None:
+				try:
+					os.unlink(temp_name)
+				except OSError:
+					pass
+			return False
 
 
 class ClipboardWatcher:
@@ -144,9 +168,7 @@ class ClipboardWatcher:
 		self.default_clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
 		self.primary_clipboard = Gtk.Clipboard.get(Gdk.SELECTION_PRIMARY)
 		self.default_text = self.default_clipboard.wait_for_text()
-		self.primary_text = self.primary_clipboard.wait_for_text()
 		self.default_clipboard.connect("owner-change", self.on_default_owner_change)
-		self.primary_clipboard.connect("owner-change", self.on_primary_owner_change)
 
 		if self.default_text:
 			self.history.add(self.default_text)
@@ -155,23 +177,24 @@ class ClipboardWatcher:
 		self.default_clipboard.set_text(text, -1)
 		self.primary_clipboard.set_text(text, -1)
 		self.default_text = text
-		self.primary_text = text
 		self.history.add(text)
 
 	def current_text(self):
 		return self.default_clipboard.wait_for_text()
+
+	def forget(self, items):
+		"""Empty the clipboards if they still hold text removed from the history."""
+		for clipboard in (self.default_clipboard, self.primary_clipboard):
+			if clipboard.wait_for_text() in items:
+				# Only the owner can clear a clipboard, so take ownership first.
+				clipboard.set_text("", -1)
+				clipboard.clear()
 
 	def on_default_owner_change(self, clipboard, event):
 		text = clipboard.wait_for_text()
 		if text != self.default_text:
 			self.default_text = text
 			self.history.add(text)
-
-	def on_primary_owner_change(self, clipboard, event):
-		text = clipboard.wait_for_text()
-		if text != self.primary_text:
-			self.primary_text = text
-			self.history.add(text, is_from_selection=True)
 
 
 class ClipboardPopup:
@@ -180,12 +203,15 @@ class ClipboardPopup:
 		self.clipboard = clipboard
 		self.page_rows = 1
 		self.filter_text = ""
+		self.dialog_open = False
+		self.refresh_row = 0
 
 		self.window = Gtk.Window(title=APP_NAME)
 		self.window.set_default_size(420, 520)
 		self.window.set_border_width(4)
 		self.window.set_skip_taskbar_hint(True)
 		self.window.connect("focus-out-event", self.on_focus_out)
+		self.window.connect("key-press-event", self.on_window_key_press)
 
 		box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
 		self.window.add(box)
@@ -217,6 +243,17 @@ class ClipboardPopup:
 		self.search_entry.connect("key-press-event", self.on_entry_key_press)
 		box.pack_start(self.search_entry, False, True, 0)
 
+		button_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+		self.remove_button = Gtk.Button.new_with_mnemonic("_Remove This Entry")
+		self.remove_button.connect("clicked", lambda button: self.remove_selected())
+		button_box.pack_start(self.remove_button, True, True, 0)
+		self.clear_button = Gtk.Button.new_with_mnemonic("_Clear History")
+		self.clear_button.connect("clicked", lambda button: self.confirm_clear())
+		button_box.pack_start(self.clear_button, True, True, 0)
+		box.pack_start(button_box, False, True, 0)
+
+		self.selection.connect("changed", lambda selection: self.update_buttons())
+
 		self.window.get_accessible().set_name(APP_NAME)
 		self.treeview.get_accessible().set_name("Clipboard history")
 		self.search_entry.get_accessible().set_name("Search clipboard history")
@@ -233,8 +270,88 @@ class ClipboardPopup:
 		self.treeview.append_column(column)
 
 	def on_focus_out(self, widget, event):
-		widget.hide()
+		# A confirmation or error dialog takes focus but still needs this window.
+		if not self.dialog_open:
+			widget.hide()
 		return False
+
+	def on_window_key_press(self, widget, event):
+		if event.keyval == Gdk.KEY_Escape:
+			self.window.hide()
+			return True
+		return False
+
+	def update_buttons(self):
+		_model, store_iter = self.selection.get_selected()
+		self.remove_button.set_sensitive(store_iter is not None)
+		self.clear_button.set_sensitive(bool(self.history.items))
+
+	def run_dialog(self, message_type, buttons, text, details, default_response):
+		dialog = Gtk.MessageDialog(
+			transient_for=self.window,
+			modal=True,
+			message_type=message_type,
+			buttons=buttons,
+			text=text,
+		)
+		dialog.set_title(APP_NAME)
+		dialog.format_secondary_text(details)
+		dialog.set_default_response(default_response)
+		dialog.get_widget_for_response(default_response).grab_focus()
+		self.dialog_open = True
+		try:
+			return dialog.run()
+		finally:
+			dialog.destroy()
+			self.dialog_open = False
+
+	def show_save_error(self):
+		self.run_dialog(
+			Gtk.MessageType.ERROR,
+			Gtk.ButtonsType.CLOSE,
+			"Could not save clipboard history",
+			"The removed text may still be in {}.".format(history_path()),
+			Gtk.ResponseType.CLOSE,
+		)
+
+	def remove_selected(self):
+		model, store_iter = self.selection.get_selected()
+		if store_iter is None:
+			return
+		item = model.get_value(store_iter, 4)
+		self.refresh_row = model.get_path(store_iter).get_indices()[0]
+		self.clipboard.forget([item])
+		saved = self.history.remove(item)
+		self.refresh_row = 0
+		if not saved:
+			self.show_save_error()
+		if not self.history.items:
+			self.window.hide()
+		elif len(self.filter_model):
+			self.treeview.grab_focus()
+		else:
+			self.search_entry.grab_focus()
+
+	def confirm_clear(self):
+		count = len(self.history.items)
+		if not count:
+			return
+		response = self.run_dialog(
+			Gtk.MessageType.QUESTION,
+			Gtk.ButtonsType.YES_NO,
+			"Clear clipboard history?",
+			"This removes {} and cannot be undone.".format(
+				"1 entry" if count == 1 else "all {} entries".format(count)
+			),
+			Gtk.ResponseType.NO,
+		)
+		if response != Gtk.ResponseType.YES:
+			self.window.present()
+			return
+		self.clipboard.forget(self.history.items)
+		if not self.history.clear():
+			self.show_save_error()
+		self.window.hide()
 
 	def on_tree_button_press(self, widget, event):
 		if event.button == 1 and event.type == Gdk.EventType._2BUTTON_PRESS:
@@ -250,9 +367,11 @@ class ClipboardPopup:
 			return self.choose_number(1 + event.keyval - Gdk.KEY_1)
 		if Gdk.KEY_KP_1 <= event.keyval <= Gdk.KEY_KP_9:
 			return self.choose_number(1 + event.keyval - Gdk.KEY_KP_1)
-		if event.keyval == Gdk.KEY_Escape:
-			self.window.hide()
+		if event.keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete):
+			self.remove_selected()
 			return True
+		if event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.MOD4_MASK):
+			return False
 
 		unicode_char = Gdk.keyval_to_unicode(event.keyval)
 		if unicode_char >= 32:
@@ -277,9 +396,6 @@ class ClipboardPopup:
 		if event.keyval in (Gdk.KEY_Page_Down, Gdk.KEY_KP_Page_Down):
 			self.move_selection(self.page_rows)
 			return True
-		if event.keyval == Gdk.KEY_Escape:
-			self.window.hide()
-			return True
 		return False
 
 	def on_search_changed(self, entry):
@@ -300,6 +416,7 @@ class ClipboardPopup:
 		self.fill_store()
 		self.search_entry.set_text("")
 		self.select_first_row()
+		self.update_buttons()
 		self.position_near_pointer()
 		self.window.show_all()
 		self.window.present_with_time(Gtk.get_current_event_time())
@@ -309,19 +426,13 @@ class ClipboardPopup:
 	def refresh_if_visible(self):
 		if self.window.get_visible():
 			self.fill_store()
-			self.select_first_row()
+			self.select_row(self.refresh_row)
+			self.update_buttons()
 
 	def fill_store(self):
 		current_text = self.clipboard.current_text()
 		self.liststore.clear()
-		for item_num, item in enumerate(self.history.items, start=1):
-			if item_num < 10:
-				number = str(item_num)
-			elif item_num == 10:
-				number = "0"
-			else:
-				number = ""
-
+		for item in self.history.items:
 			if item == current_text:
 				marker = "*"
 				font_weight = Pango.Weight.BOLD
@@ -329,12 +440,16 @@ class ClipboardPopup:
 				marker = ""
 				font_weight = Pango.Weight.NORMAL
 
-			self.liststore.append([number, marker, format_item(item), font_weight, item])
+			self.liststore.append(["", marker, format_item(item), font_weight, item])
+		self.renumber_visible_rows(clear=False)
 
 	def select_first_row(self):
-		store_iter = self.filter_model.get_iter_first()
-		if store_iter is not None:
-			self.treeview.set_cursor(self.filter_model.get_path(store_iter), None, False)
+		self.select_row(0)
+
+	def select_row(self, row):
+		row_count = len(self.filter_model)
+		if row_count:
+			self.treeview.set_cursor(Gtk.TreePath.new_from_indices([min(row, row_count - 1)]), None, False)
 
 	def choose_selected(self):
 		model, store_iter = self.selection.get_selected()

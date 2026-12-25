@@ -236,6 +236,12 @@ The sound GUI check needs extra setup. It runs on a private display and session 
 I38_PRIVATE_SOUND_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_sound_manager.py
 ```
 
+The clipboard history window check also runs on a private display and session bus, so it does not touch your clipboard. It needs Xvfb, i3, and xclip.
+
+```bash
+I38_PRIVATE_CLIPBOARD_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_clipboard.py
+```
+
 Automated checks do not prove audible output, speech, Braille, or physical key behavior. Test changes live with Cthulhu and Orca. The desktop shortcut creator has no automated checks.
 
 ### AI-assisted contributions

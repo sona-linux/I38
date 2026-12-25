@@ -1743,6 +1743,9 @@ fi)
 # First run help documentation
 exec --no-startup-id bash -c 'if [[ -f "${i3Path}/firstrun" ]]; then ${webBrowser} "${i3Path}/I38.html" & sleep 1 && rm "${i3Path}/firstrun"; fi'
 
+# Windows bound to the scratchpad with \$mod+Shift+equal
+    include "${i3Path}/scratchpad"
+
 # If you want to add personal customizations to i3, add them in ${i3Path}/customizations
 # It is not overwritten when the config file is recreated.
     include "${i3Path}/customizations"
