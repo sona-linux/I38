@@ -9,8 +9,17 @@
 # PURPOSE. See the GNU General Public License for more details.
                                                                                                                                                                           
 # You should have received a copy of the GNU General Public License along with I38. If not, see <https://www.gnu.org/licenses/>.
-                                                                                                                                                                          
- 
+
+# reminder.sh             Open the reminder tool.
+# reminder.sh TEXT        Announce a reminder. remind runs this.
+# reminder.sh --next      Print today's next reminder, for the panel.
+# reminder.sh --missed    Announce today's reminders that came due while I38 was not running.
+
+remindersFile="${HOME}/.reminders"
+snoozeSeconds="${I38_SNOOZE_SECONDS:-600}"
+# Announced reminders, one "date epoch id" line each. Only today's lines are kept.
+seenFile="${XDG_STATE_HOME:-$HOME/.local/state}/I38/reminders-seen"
+
 error() {
         yad --form --selectable-labels --title "I38 - Reminder Error" --field="${*}":lbl --button="Close!gtk-ok":0
 }
@@ -20,170 +29,255 @@ message() {
 }
 
 
+# Reminders made by older versions have "REPEAT daily MSG" and similar at the start of
+# their text. remind does not know REPEAT, so it treated it as part of the message.
+clean_text() {
+    sed -E 's/(^|[[:space:]])REPEAT (daily|weekly|monthly) MSG /\1/'
+}
+
+# Give each reminder its own notification number, so an alert replaces its own early
+# warning but not other reminders.
+notification_id() {
+    local checksum=""
+    checksum="$(printf '%s' "$1" | cksum)"
+    echo $(( (${checksum%% *} & 0x3fffffff) | 0x40000000 ))
+}
+
+# Print "minutes-after-midnight text" for each of today's reminders that has a time.
+today_timed() {
+    [[ -r "$remindersFile" ]] || return
+    remind -s+1 -b2 "$remindersFile" 2> /dev/null | \
+        awk -v today="$(date '+%Y/%m/%d')" '$1 == today && $5 ~ /^[0-9]+$/ {
+            time = $5
+            sub(/^([^ ]+ +){5}/, "")
+            print time, $0
+        }' | clean_text | sort -n
+}
+
+minutes_now() {
+    local clock=""
+    clock="$(date '+%H %M')"
+    echo $(( 10#${clock% *} * 60 + 10#${clock#* } ))
+}
+
+mark_seen() {
+    local today=""
+    today="$(date '+%F')"
+    mkdir -p "${seenFile%/*}"
+    (
+        flock 8
+        if [[ -s "$seenFile" ]] && grep -qv "^${today} " "$seenFile"; then
+            sed -i "/^${today} /!d" "$seenFile"
+        fi
+        echo "${today} $(date '+%s') $1" >> "$seenFile"
+    ) 8> "${seenFile}.lock"
+}
+
+# A new daily reminder for a time earlier today was not missed.
+mark_past_seen() {
+    local now="" minutes="" text=""
+    now="$(minutes_now)"
+    while read -r minutes text; do
+        [[ $minutes -le $now ]] && mark_seen "$(notification_id "$text")"
+    done < <(today_timed)
+}
+
+announce_missed() {
+    local now="" minutes="" text="" due="" midnight=""
+    # Without a record from an earlier run there is no way to tell what was missed.
+    if [[ ! -e "$seenFile" ]]; then
+        mkdir -p "${seenFile%/*}"
+        touch "$seenFile"
+        mark_past_seen
+        return
+    fi
+    now="$(minutes_now)"
+    midnight="$(date -d "$(date '+%F') 00:00" '+%s')"
+    while read -r minutes text; do
+        [[ $minutes -lt $now ]] || continue
+        due=$((midnight + minutes * 60))
+        # The time is checked as well, because custom reminders can word each alert differently.
+        awk -v today="$(date '+%F')" -v id="$(notification_id "$text")" -v due="$due" '
+            $1 == today && ($3 == id || ($2 >= due - 60 && $2 <= due + 120)) { found = 1 }
+            END { exit !found }' "$seenFile" && continue
+        announce "$text" "Missed reminder: " &
+    done < <(today_timed)
+    wait
+}
+
+next_reminder() {
+    local now="" minutes="" text=""
+    now="$(minutes_now)"
+    while read -r minutes text; do
+        if [[ $minutes -ge $now ]]; then
+            echo "Next reminder: ${text%.}"
+            return
+        fi
+    done < <(today_timed)
+}
+
+announce() {
+    local text="" prefix="${2:-}" id="" url="" notification="" action="" tokenFile=""
+    text="$(echo "$1" | clean_text)"
+    id="$(notification_id "$text")"
+    mark_seen "$id"
+    sox -ndqV0 synth .1 tri 600 norm -9 pad .05 repeat &> /dev/null
+    notification="${prefix}${text}"
+    if [[ "$text" =~ https?://[^[:space:]]+ ]]; then
+        url="${BASH_REMATCH[0]%[.?!]}"
+        if command -v xclip &> /dev/null; then
+            echo -n "$url" | xclip -selection clipboard &> /dev/null
+            notification+=" The URL has been copied to the clipboard."
+        fi
+    fi
+    # A timeout of 0 keeps the reminder in the Notifications tab until it is dismissed.
+    local options=(-t 0 -r "$id")
+    if ! notify-send --help 2> /dev/null | grep -q -- --action; then
+        notify-send "${options[@]}" -- "$notification"
+        return
+    fi
+    # notify-send waits for an answer. When this reminder is announced again, the earlier
+    # notify-send hears the same answer, so only the newest one may act on it.
+    tokenFile="${seenFile%/*}/reminder-${id}"
+    echo "$BASHPID" > "$tokenFile"
+    action="$(notify-send "${options[@]}" -A "snooze=Snooze $((snoozeSeconds / 60)) minutes" -- "$notification")"
+    [[ "$(cat "$tokenFile" 2> /dev/null)" == "$BASHPID" ]] || return
+    rm -f "$tokenFile"
+    if [[ "$action" == "snooze" ]]; then
+        sleep "$snoozeSeconds"
+        announce "$text"
+    fi
+}
+
+# remind expands % and [ in messages, so typed text must have them escaped.
+escape_text() {
+    local text="$1"
+    text="${text//%/%%}"
+    echo "${text//\[/[\"[\"]}"
+}
+
+unescape_text() {
+    local text="$1"
+    text="${text//\[\"[\"\]/[}"
+    echo "${text//%%/%}"
+}
+
+# Add an entry, with an optional comment on the line before it.
+save_reminder() {
+    local entry="$1" comment="$2"
+    comment="${comment#"${comment%%[!#[:space:]]*}"}"
+    # Do not join onto a last line that has no newline.
+    if [[ -s "$remindersFile" && -n "$(tail -c1 "$remindersFile")" ]]; then
+        echo >> "$remindersFile"
+    fi
+    if { [[ -z "$comment" ]] || echo "# ${comment}"; echo "$entry"; } >> "$remindersFile"; then
+        mark_past_seen
+        message "Reminder added."
+    else
+        error "Something went wrong. The reminder was not added."
+    fi
+}
+
+# Show a form and put its answers, one for each field, in the reminder array.
+reminder_form() {
+    local info=""
+    info="$(yad --form --selectable-labels --separator=$'\n' "$@" \
+        --button="Cancel!gtk-cancel:1" \
+        --button="Create Reminder!gtk-ok:0")" || return 1
+    mapfile -t reminder <<< "$info"
+}
+
+# Turn an hour, minute and AM or PM into the time remind expects.
+reminder_time() {
+    printf '%02d:%02d%s' "$((10#${1%%[.,]*}))" "$((10#${2%%[.,]*}))" "$3"
+}
+
 add_reminder() {
-    info="$(yad --form --selectable-labels  \
-        --title "I38 - New Reminder" \
+    local reminder=() date="" time="" due=""
+    reminder_form --title "I38 - New Reminder" \
         --field="Comment for ~/.reminders file":lbl "" \
-        --field="Reminder Comment" "# Added by I38" \
+        --field="Reminder Comment" "Added by I38" \
         --field="Enter date in yyyy-mm-dd format:":lbl "" \
         --field="Date" "$(date '+%Y-%m-%d')" \
         --field="Reminder text:":lbl "" \
         --field="Reminder" "" \
         --field="Select Hour:":num '1!1..12' \
         --field="Select Minute:":num '0!0..59' \
-        --field="Select AM or PM":cb 'AM!PM' \
-        --button="Cancel!gtk-cancel:1" \
-        --button="Create Reminder!gtk-ok:0")"
-    if [[ $? -eq 1 || $? -eq 252 ]]; then
+        --field="Select AM or PM":cb 'AM!PM' || return
+    if [[ ! "${reminder[3]}" =~ ^[2-9][0-9]{3}-[0-9]{2}-[0-9]{2}$ ]] || \
+        ! date="$(LC_ALL=C date -d "${reminder[3]}" '+%b %d %Y' 2> /dev/null)"; then
+        error "Invalid date given, addition canceled."
         return
     fi
-    while [[ $info =~ \|\| ]]; do
-        info="${info//||/|}"
-    done
-    info="${info#|#}"
-    # Get information for reminder into an array
-    IFS='|' read -r -a reminder <<< "$info"
-    # Fix time to be 2 digits.
-    [[ ${#reminder[3]} -eq 1 ]] && reminder[3]="0${reminder[3]}"
-    [[ ${#reminder[4]} -eq 1 ]] && reminder[4]="0${reminder[4]}"
-    # Check date format
-    if ! [[ "${reminder[1]}" =~ ^[2-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$ ]]; then
-        error "Invalid date format given, addition canceled."
+    if [[ ${#reminder[5]} -lt 3 ]]; then
+        error "No reminder text given, addition canceled."
         return
     fi
-    if [[ ${#reminder[2]} -lt 3 ]]; then
-    error "No reminder text given, addition canceled."
-    return
+    time="$(reminder_time "${reminder[6]}" "${reminder[7]}" "${reminder[8]}")"
+    due="$(date -d "${reminder[3]} ${time}" '+%s')"
+    if [[ $due -le $(date '+%s') ]]; then
+        error "That date and time has already passed, addition canceled."
+        return
     fi
-    # Add reminder
-    if [[ "${reminder[0]}" != "# " ]]; then
-        echo "# ${reminder[0]}" >> ~/.reminders
-    fi
-    echo "REM $(date -d "${reminder[1]}" '+%b %d %Y') AT ${reminder[3]}:${reminder[4]}${reminder[5]} +5 MSG ${reminder[2]} %2." >> ~/.reminders
-    if [[ -N ~/.reminders ]]; then
-        message "Reminder added."
-    else
-        error "Something went wrong. The reminder was not added."
-    fi
+    save_reminder "REM ${date} AT ${time} +5 MSG $(escape_text "${reminder[5]}") %2." "${reminder[1]}"
 }
 
 
 add_custom_reminder() {
-    info="$(yad --form --selectable-labels  \
-        --title "I38 - New Custom Reminder" \
+    local reminder=()
+    reminder_form --title "I38 - New Custom Reminder" \
         --field="Comment for ~/.reminders file":lbl "" \
         --field="Reminder Comment" "" \
-        --field="Reminder entry. Remember for notifications, it must ccontain the +5 after the time and the %2. at the end of the MSG.":lbl "" \
-        --field="Reminder" "REM  at  +5 MSG  %2.")"
-    if [[ $? -eq 1 || $? -eq 252 ]]; then
+        --field="Reminder entry. Remember for notifications, it must contain the +5 after the time and the %2. at the end of the MSG.":lbl "" \
+        --field="Reminder" "REM  at  +5 MSG  %2." || return
+    if [[ -z "${reminder[3]}" || "${reminder[3]}" == "REM  at  +5 MSG  %2." ]]; then
+        error "No reminder text entered, No action taken."
         return
     fi
-    while [[ $info =~ \|\| ]]; do
-        info="${info//||/|}"
-    done
-    info="${info#|#}"
-    # Get information for reminder into an array
-    IFS='|' read -r -a reminder <<< "$info"
-    if [[ "${reminder[0]}" != "# " ]]; then
-        echo "# ${reminder[0]}" >> ~/.reminders
-    fi
-    if [[ "${reminder[1]}" != "REM  at  +5 MSG  %2." ]]; then
-    echo "${reminder[1]}" >> ~/.reminders
-    message "Custom reminder added."
-    else
-    error "No reminder text entered, No action taken."
-    fi
+    save_reminder "${reminder[3]}" "${reminder[1]}"
 }
 
 
 add_daily_reminder() {
-    info="$(yad --form --selectable-labels  \
-        --title "I38 - New Daily Reminder" \
+    local reminder=()
+    reminder_form --title "I38 - New Daily Reminder" \
         --field="Reminder Text" "" \
         --field="Select Hour:":num '1!1..12' \
         --field="Select Minute:":num '0!0..59' \
-        --field="Select AM or PM":cb 'AM!PM' \
-        --button="Cancel!gtk-cancel:1" \
-        --button="Create Reminder!gtk-ok:0")"
-
-    # Properly handle window close events.
-    if [[ $? -eq 1 || $? -eq 252 ]]; then
+        --field="Select AM or PM":cb 'AM!PM' || return
+    if [[ ${#reminder[0]} -lt 3 ]]; then
+        error "No reminder text given, addition canceled."
         return
     fi
-
-    # Get information for reminder into an array
-    IFS='|' read -r -a reminder <<< "$info"
-
-    # Fix time to be 2 digits.
-    [[ ${#reminder[1]} -eq 1 ]] && reminder[1]="0${reminder[1]}"
-    [[ ${#reminder[2]} -eq 1 ]] && reminder[2]="0${reminder[2]}"
-
-    # Make sure we have reminder text
-    if [[ ${#reminder[0]} -lt 3 ]]; then
-    error "No reminder text given, addition canceled."
-    return
-    fi
-    reminderEntry="REM AT ${reminder[1]}:${reminder[2]}${reminder[3]} +5 REPEAT daily MSG ${reminder[0]} %2."
-    echo "# Added by I38." >> ~/.reminders
-    echo "$reminderEntry" >> ~/.reminders
-    if [[ -N ~/.reminders ]]; then
-        message "Reminder added."
-    else
-        error "Something went wrong. The reminder was not added."
-    fi
+    save_reminder "REM AT $(reminder_time "${reminder[@]:1:3}") +5 MSG $(escape_text "${reminder[0]}") %2." "Added by I38."
 }
 
 
 add_monthly_reminder() {
-    info="$(yad --form --selectable-labels  \
-        --title "I38 - New Monthly Reminder" \
+    local reminder=() day=""
+    reminder_form --title "I38 - New Monthly Reminder" \
         --field="For dates over 28, some months may be skipped. If you want to be sure of the last day of the month, check the last day of month box.":lbl "" \
         --field="Reminder Text" "" \
         --field="Select Date:":num '1!1..31' \
         --field="Select Hour:":num '1!1..12' \
         --field="Select Minute:":num '0!0..59' \
         --field="Select AM or PM":cb 'AM!PM' \
-        --field="Last day of month":chk "FALSE" \
-        --button="Cancel!gtk-cancel:1" \
-        --button="Create Reminder!gtk-ok:0")"
-
-    # Properly handle window close events.
-    if [[ $? -eq 1 || $? -eq 252 ]]; then
+        --field="Last day of month":chk "FALSE" || return
+    if [[ ${#reminder[1]} -lt 3 ]]; then
+        error "No reminder text given, addition canceled."
         return
     fi
-
-    # Get information for reminder into an array
-    IFS='|' read -r -a reminder <<< "$info"
-
-    # Fix time and date to be 2 digits.
-    [[ ${#reminder[2]} -eq 1 ]] && reminder[2]="0${reminder[2]}"
-    [[ ${#reminder[3]} -eq 1 ]] && reminder[3]="0${reminder[3]}"
-    [[ ${#reminder[4]} -eq 1 ]] && reminder[4]="0${reminder[4]}"
-
-    # Make sure we have reminder text
-    if [[ ${#reminder[1]} -lt 3 ]]; then
-    error "No reminder text given, addition canceled."
-    return
-    fi
-    if [[ "${reminder[6]}" == "FALSE" ]]; then
-    reminderEntry="REM ${reminder[2]} "
-    else
-    reminderEntry="REM 1 -1 "
-    fi
-    reminderEntry+="AT ${reminder[3]}:${reminder[4]}${reminder[5]} +5 REPEAT monthly MSG ${reminder[1]} %2."
-    echo "# Added by I38." >> ~/.reminders
-    echo "$reminderEntry" >> ~/.reminders
-    if [[ -N ~/.reminders ]]; then
-        message "Reminder added."
-    else
-        error "Something went wrong. The reminder was not added."
-    fi
+    day="${reminder[2]%%[.,]*}"
+    # One day before the first of a month is the last day of the month before it.
+    [[ "${reminder[6]}" == "TRUE" ]] && day="1 -1"
+    save_reminder "REM ${day} AT $(reminder_time "${reminder[@]:3:3}") +5 MSG $(escape_text "${reminder[1]}") %2." "Added by I38."
 }
 
 
 add_weekly_reminder() {
-    info="$(yad --form --selectable-labels  \
-        --title "I38 - New Weekly Reminder" \
+    local reminder=() days="" i=0
+    local dayNames=(Sun Mon Tue Wed Thu Fri Sat)
+    reminder_form --title "I38 - New Weekly Reminder" \
         --field="Reminder Text" "" \
         --field="Select Days":lbl "" \
         --field="Sunday":chk "FALSE" \
@@ -195,121 +289,80 @@ add_weekly_reminder() {
         --field="Saturday":chk "FALSE" \
         --field="Select Hour:":num '1!1..12' \
         --field="Select Minute:":num '0!0..59' \
-        --field="Select AM or PM":cb 'AM!PM' \
-        --button="Cancel!gtk-cancel:1" \
-        --button="Create Reminder!gtk-ok:0")"
-
-    # Properly handle window close events.
-    if [[ $? -eq 1 || $? -eq 252 ]]; then
+        --field="Select AM or PM":cb 'AM!PM' || return
+    if [[ ${#reminder[0]} -lt 3 ]]; then
+        error "No reminder text given, addition canceled."
         return
     fi
-
-    # Get information for reminder into an array
-    IFS='|' read -r -a reminder <<< "$info"
-
-    # Fix time to be 2 digits.
-    [[ ${#reminder[9]} -eq 1 ]] && reminder[9]="0${reminder[9]}"
-    [[ ${#reminder[10]} -eq 1 ]] && reminder[10]="0${reminder[10]}"
-
-# Change checked days into their name.
-    reminder[2]="${reminder[2]/TRUE/Sun}"
-    reminder[3]="${reminder[3]/TRUE/Mon}"
-    reminder[4]="${reminder[4]/TRUE/Tue}"
-    reminder[5]="${reminder[5]/TRUE/Wed}"
-    reminder[6]="${reminder[6]/TRUE/Thu}"
-    reminder[7]="${reminder[7]/TRUE/Fri}"
-    reminder[8]="${reminder[8]/TRUE/Sat}"
-
-    # Make sure we have reminder text
-    if [[ ${#reminder[0]} -lt 3 ]]; then
-    error "No reminder text given, addition canceled."
-    return
-    fi
-    reminderEntry="REM "
-    noDays=1
-    for ((i=2;i<=8;i++)) ; do
-        if [[ "${reminder[i]}" != "FALSE" ]]; then
-            reminderEntry+="${reminder[i]} "
-            noDays=0
-        fi
+    for i in "${!dayNames[@]}"; do
+        [[ "${reminder[i + 2]}" == "TRUE" ]] && days+="${dayNames[i]} "
     done
-    if [[ $noDays -eq 1 ]]; then
+    if [[ -z "$days" ]]; then
         error "No days were selected for the reminder. Nothing changed."
         return
     fi
-    reminderEntry+="AT ${reminder[9]}:${reminder[10]}${reminder[11]} +5 REPEAT weekly MSG ${reminder[0]} %2."
-    echo "# Added by I38." >> ~/.reminders
-    echo "$reminderEntry" >> ~/.reminders
-    if [[ -N ~/.reminders ]]; then
-        message "Reminder added."
-    else
-        error "Something went wrong. The reminder was not added."
-    fi
+    save_reminder "REM ${days}AT $(reminder_time "${reminder[@]:9:3}") +5 MSG $(escape_text "${reminder[0]}") %2." "Added by I38."
 }
 
 
 view_reminders() {
-    if ! [[ -r ~/.reminders ]]; then
+    local lines=() yadMenu=() selected="" text="" i=0
+    if ! [[ -r "$remindersFile" ]]; then
         error "No reminders found."
         return
     fi
-
-    mapfile -t lines < ~/.reminders
-    # Create an empty array to store cleaned-up reminders
-    yadMenu=()
-                                                                                                                                                                          
-    # Iterate through the reminder lines and clean them up
-    for i in "${lines[@]}"; do
-        # Remove the "REM" prefix and leading/trailing spaces
-        formattedLine="${i#*REM }"
-        # Remove MSG from the output.
-        formattedLine="${formattedLine/MSG /}"
-        # remove the usually %2. from the end of the line, but accept any digit in case someone changes it.
-        formattedLine="${formattedLine% %[[:digit:]].}"
-                                                                                                                                                                          
-        # Add to the menu
-        yadMenu+=("$formattedLine")
+    mapfile -t lines < "$remindersFile"
+    for i in "${!lines[@]}"; do
+        [[ "${lines[i]}" =~ ^[[:space:]]*[Rr][Ee][Mm][[:space:]] ]] || continue
+        text="${lines[i]}"
+        text="$(echo "${text#*[Rr][Ee][Mm] }" | clean_text)"
+        text="${text/MSG /}"
+        # Remove the %2. that ends most lines, but accept any digit in case someone changed it.
+        text="$(unescape_text "${text% %[[:digit:]].}")"
+        yadMenu+=("$i" "$text")
     done
-                                                                                                                                                                          
-    # Display the reminders
-    selectedReminder="$(yad --list --title "I38 - Reminders" --text "Current reminders:" \
-        --column "Reminder" "${yadMenu[@]}" \
-        --button="Close!gtk-ok:1" --button="Delete!gtk-delete:0" --response=1)"
-        yadResult=$?
-        if [[ $yadResult -ne 0 ]]; then
-            return
-        fi
-        if [[ "${selectedReminder:0:1}" == "#" ]]; then
-            error "Please select the actual reminder to be deleted, anything starting with # is only a comment. Nothing changed."
-            return
-        fi
-        # Remove the | from the end of reminder
-        selectedReminder="${selectedReminder%|}"
-        # Find the index to remove from lines.
-        for i in "${!yadMenu[@]}" ; do
-        if [[ "${yadMenu[i]}" == "${selectedReminder}" ]]; then
-        # Delete selected reminder and possible preceeding comment.
-        commentIndex=$((i - 1))
-        if [[ "${lines[commentIndex]:0:1}" == "#" ]]; then
-            unset "lines[$commentIndex]"
-        fi
+    if [[ ${#yadMenu[@]} -eq 0 ]]; then
+        error "No reminders found."
+        return
+    fi
+    selected="$(yad --list --no-markup --title "I38 - Reminders" --text "Current reminders:" \
+        --separator="" --column "Line" --column "Reminder" --hide-column 1 --print-column 1 --search-column 2 \
+        "${yadMenu[@]}" \
+        --button="Close!gtk-ok:1" --button="Delete!gtk-delete:0" --response=1)" || return
+    [[ "$selected" =~ ^[0-9]+$ ]] || return
+    # Read the file again, in case something else changed it while the list was open.
+    text="${lines[selected]}"
+    mapfile -t lines < "$remindersFile"
+    if [[ "${lines[selected]}" != "$text" ]]; then
+        error "The reminders file changed. Nothing was deleted."
+        return
+    fi
+    # Delete the reminder, any lines it continues onto, and a comment just before it.
+    i=$selected
+    while [[ "${lines[i]}" == *\\ && $((i + 1)) -lt ${#lines[@]} ]]; do
         unset "lines[$i]"
+        ((i++))
+    done
+    unset "lines[$i]"
+    if [[ $selected -gt 0 && "${lines[selected - 1]:0:1}" == "#" ]]; then
+        unset "lines[$((selected - 1))]"
+    fi
+    if { [[ ${#lines[@]} -eq 0 ]] || printf '%s\n' "${lines[@]}"; } > "$remindersFile"; then
         message "Reminder deleted."
-        printf "%s\n" "${lines[@]}" > ~/.reminders
-        fi
-        done
+    else
+        error "Something went wrong. The reminder was not deleted."
+    fi
 }
 
 
 view_today() {
-    if ! [[ -r ~/.reminders ]]; then
+    local lines=()
+    if ! [[ -r "$remindersFile" ]]; then
         error "No reminders found."
         return
     fi
-
-    mapfile -t lines < <(rem | tr -s $'\n')
-    # Display the reminders
-    yad --list --title "I38 - Reminders" --text "Today's reminders:" \
+    mapfile -t lines < <(remind -q "$remindersFile" 2> /dev/null | clean_text | grep -v '^[[:space:]]*$')
+    yad --list --no-markup --title "I38 - Reminders" --text "Today's reminders:" \
         --column "Reminder" "${lines[@]}" \
         --button="Close!gtk-ok:0"
 }
@@ -320,28 +373,12 @@ if ! command -v remind &> /dev/null ; then
     exit 1
 fi
 
-if [[ $# -ne 0 ]]; then
-    sox -ndqV0 synth .1 tri 600 norm -9 pad .05 repeat
-    notification="$*"
-    if [[ "${notification}" =~ "http" ]]; then
-        url="${notification##*http}"
-        url="${url%%[[:space:]]*}"
-        url="http${url}"
-        notification="${notification/${url}[[:space:]]/}"
-        url="${url%[[:space:].?!]}"
-    fi
-    if [[ "${#url}" -gt 3 ]]; then
-        if command -v xclip &> /dev/null; then
-            echo "${url}" | xclip -selection clipboard
-            notify-send --hint=int:transient:1 -t 500 -r 38 "${notification} The URL has been copied to the clipboard."
-        else
-            notify-send --hint=int:transient:1 -t 500 -r 38 "${*}"
-        fi
-    else
-        notify-send --hint=int:transient:1 -t 500 -r 38 "${*}"
-    fi
-    exit 0
-fi
+case "${1:-}" in
+    "") ;;
+    --next) next_reminder; exit 0 ;;
+    --missed) announce_missed; exit 0 ;;
+    *) announce "$*"; exit 0 ;;
+esac
 
 while : ; do
     yad --title "I38 - Reminders" --form \

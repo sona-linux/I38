@@ -9,7 +9,23 @@
 # PURPOSE. See the GNU General Public License for more details.
                                                                                                                                                                           
 # You should have received a copy of the GNU General Public License along with I38. If not, see <https://www.gnu.org/licenses/>.
-                                                                                                                                                                          
- 
-pgrep remind > /dev/null 2>&1 && exit 0
-command remind -z "-k:${HOME}/.config/i3/scripts/reminder.sh %s &" "${HOME}/.reminders" < /dev/null > /dev/null 2>&1 &
+
+scriptPath="$(readlink -f "$0")"
+scriptPath="${scriptPath%/*}/reminder.sh"
+touch "${HOME}/.reminders"
+
+# Replace a copy left by an earlier session, whose notifications could go to the wrong place.
+oldPattern="^([^ ]*/)?remind -z -k.*/reminder\.sh %s & "
+pkill -u "$UID" -f "$oldPattern"
+for _ in {1..20}; do
+    pgrep -u "$UID" -f "$oldPattern" &> /dev/null || break
+    sleep 0.1
+done
+# Leave reminders alone if the user runs their own remind daemon.
+pgrep -u "$UID" -f "^([^ ]*/)?remind -z" &> /dev/null && exit 0
+
+command remind -z "-k:$(printf '%q' "$scriptPath") %s &" "${HOME}/.reminders" < /dev/null &> /dev/null &
+
+# Give the panel and screen reader time to start, then announce what came due while logged out.
+sleep "${I38_MISSED_DELAY:-10}"
+"$scriptPath" --missed &> /dev/null &

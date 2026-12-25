@@ -748,7 +748,7 @@ if shutil.which('xrandr'):
     entries.append(entry('Screen brightness and curtain', key='Shift+s', status=script('screen_controller.sh', 'status'),
                          menu=[(label, script('screen_controller.sh', 'set', level)) for label, level in levels]))
 if shutil.which('remind'):
-    entries.append(entry('Reminders', script('reminder.sh'), key='r'))
+    entries.append(entry('Reminders', script('reminder.sh'), key='r', status=script('reminder.sh', '--next')))
 entries.extend([
     entry('Notes', script('notes.py'), key='n'),
     entry('Sound manager', 'python3 ' + script('sound_manager.py'), key='v'),
