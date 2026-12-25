@@ -1,4 +1,4 @@
-"""Keyboard checks for notes and the run dialog. Run only on a private display:
+"""Keyboard checks for notes, the run dialog, and the password manager. Run only on a private display:
 
 I38_PRIVATE_KEYBOARD_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_keyboard.py
 """
@@ -28,6 +28,7 @@ def load(name):
 
 notes = load('notes')
 run_dialog = load('run_dialog')
+passmanager = load('passmanager')
 Gdk, Gtk = run_dialog.Gdk, run_dialog.Gtk
 
 
@@ -248,6 +249,257 @@ class RunDialogTests(WindowCase):
         type_text('alph')
         key('Down', 'Down', 'Return')
         self.assertEqual(self.launched, ['alphabet'])
+
+
+# Like the real pass, --clip leaves xclip running with the caller's output open.
+FAKE_PASS = '''#!/usr/bin/env bash
+echo "$*" >> "$HOME/calls"
+case "$1 $2" in
+    "show --clip") [[ "$3" == "broken" ]] && { echo "no key" >&2; exit 1; }
+        echo -n "secret of $3" | xclip -selection clipboard ;;
+    show*) printf 'secret\nuser: Username\n' ;;
+esac
+'''
+
+
+class PasswordManagerTests(WindowCase):
+    def setUp(self):
+        super().setUp()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name)
+        for name in ('web/github', 'web/gitlab', 'mail/work/office', 'bank', 'broken'):
+            path = self.home / '.password-store' / (name + '.gpg')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        (self.home / 'bin').mkdir()
+        (self.home / 'bin/pass').write_text(FAKE_PASS)
+        (self.home / 'bin/pass').chmod(0o755)
+        environment = mock.patch.dict(os.environ, {
+            'HOME': str(self.home), 'PATH': str(self.home / 'bin') + os.pathsep + os.environ['PATH']})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.errors, self.deleted = [], []
+        with mock.patch.object(passmanager.PassManager, 'play_sound_effect'):
+            self.window = passmanager.PassManager()
+        self.window.play_sound_effect = lambda *arguments: None
+        self.window.show_error = self.errors.append
+        self.window.delete_password = self.deleted.append
+        self.addCleanup(self.window.destroy)
+        self.wait_active(self.window)
+
+    def shown(self, view):
+        """Every row that is visible with its folders expanded."""
+        rows = []
+        view.get_model().foreach(lambda model, path, row: rows.append(model.get_value(row, 1)))
+        return rows
+
+    def select(self, view, name):
+        view.expand_all()
+        paths = {}
+        view.get_model().foreach(lambda model, path, row: paths.update({model.get_value(row, 1): path.copy()}))
+        view.grab_focus()
+        view.set_cursor(paths[name])
+        pump()
+
+    def clipboard(self):
+        return Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_text()
+
+    def test_slash_and_delete_edit_text(self):
+        window = self.window
+        self.select(window.organizeTreeView, 'bank')
+        for page, entry in ((0, window.searchEntry), (1, window.manualNameEntry), (2, window.newPathEntry)):
+            window.notebook.set_current_page(page)
+            entry.grab_focus()
+            type_text('xweb/git')
+            key('Home', 'Delete')
+            self.assertEqual(entry.get_text(), 'web/git')
+            self.assertIs(window.get_focus(), entry)
+        self.assertEqual(self.deleted, [])
+
+    def test_slash_goes_to_the_search_box_of_the_tab(self):
+        window = self.window
+        self.select(window.passwordTreeView, 'bank')
+        key('slash')
+        self.assertIs(window.get_focus(), window.searchEntry)
+        window.notebook.set_current_page(2)
+        self.select(window.organizeTreeView, 'bank')
+        key('slash')
+        self.assertIs(window.get_focus(), window.organizeSearchEntry)
+        window.notebook.set_current_page(1)
+        window.manualNameEntry.grab_focus()
+        key('ctrl+f')
+        self.assertIs(window.get_focus(), window.searchEntry)
+        self.assertEqual(window.searchEntry.get_text(), '')
+
+    def test_delete_uses_the_focused_list(self):
+        window = self.window
+        window.notebook.set_current_page(2)
+        self.select(window.organizeTreeView, 'bank')
+        window.notebook.set_current_page(0)
+        self.select(window.passwordTreeView, 'web/github')
+        key('Delete')
+        self.assertEqual(self.deleted, ['web/github'])
+        window.copyButton.grab_focus()
+        key('Delete')
+        self.assertEqual(self.deleted, ['web/github'])
+        window.notebook.set_current_page(2)
+        window.organizeTreeView.grab_focus()
+        key('Delete')
+        self.assertEqual(self.deleted, ['web/github', 'bank'])
+
+    def test_search_finds_passwords_in_folders(self):
+        window = self.window
+        window.searchEntry.grab_focus()
+        type_text('github')
+        self.assertEqual(self.shown(window.passwordTreeView), ['web', 'web/github'])
+        key('ctrl+a')
+        type_text('OFFICE')
+        self.assertEqual(self.shown(window.passwordTreeView), ['mail', 'mail/work', 'mail/work/office'])
+        # The other tab's list is filtered too, so its search box says so.
+        self.assertEqual(window.organizeSearchEntry.get_text(), 'OFFICE')
+        window.notebook.set_current_page(2)
+        key('Escape')
+        self.assertEqual(window.organizeSearchEntry.get_text(), '')
+        self.assertIn('bank', self.shown(window.organizeTreeView))
+
+    def test_copy(self):
+        window = self.window
+        self.select(window.passwordTreeView, 'web/github')
+        started = time.monotonic()
+        key('ctrl+c')
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(self.clipboard(), 'secret of web/github')
+        window.searchEntry.grab_focus()
+        type_text('git')
+        key('ctrl+a', 'ctrl+c')
+        self.assertEqual(self.clipboard(), 'git')
+        key('Escape')
+        self.select(window.passwordTreeView, 'broken')
+        key('ctrl+c')
+        self.assertEqual(self.errors, ['Copy failed: no key\n'])
+
+    def test_edit_dialog_labels_and_tab(self):
+        window = self.window
+        found = {}
+
+        def inspect():
+            dialogs = [dialog for dialog in Gtk.Window.list_toplevels()
+                       if isinstance(dialog, Gtk.Dialog) and dialog.get_visible()]
+            if not dialogs or not dialogs[0].is_active():
+                return True
+            for child in dialogs[0].get_content_area().get_children():
+                if isinstance(child, Gtk.Label):
+                    found[child.get_text()] = type(child.get_mnemonic_widget())
+                if isinstance(child, Gtk.ScrolledWindow):
+                    found['traps Tab'] = child.get_child().get_accepts_tab()
+            dialogs[0].response(Gtk.ResponseType.CANCEL)
+            return False
+
+        passmanager.GLib.timeout_add(100, inspect)
+        window.edit_password('bank')
+        self.assertEqual(found, {'Password:': Gtk.Entry, 'Metadata:': Gtk.TextView, 'traps Tab': False})
+
+    def test_lists_are_filled_after_git_setup(self):
+        subprocess.run(['git', 'init', '-q', str(self.home / '.password-store')], check=True)
+        self.window.isGitRepo = True
+        self.window.rebuild_ui_with_git()
+        self.assertIsNotNone(self.window.passwordTreeView.get_model())
+        self.assertIn('web/github', self.shown(self.window.passwordTreeView))
+
+    def test_missing_pass_ends_the_program(self):
+        passmanager.GLib.timeout_add(100, self.answer_error)
+        with mock.patch.object(passmanager.shutil, 'which', return_value=None):
+            with self.assertRaises(SystemExit):
+                passmanager.PassManager()
+
+    def press_in_dialog(self, keys, action):
+        """Run an action, and press keys in the question it asks. Returns the question."""
+        questions = []
+
+        def answer():
+            for dialog in Gtk.Window.list_toplevels():
+                if isinstance(dialog, Gtk.MessageDialog) and dialog.get_visible() and dialog.is_active():
+                    questions.append(dialog.get_property('text'))
+                    subprocess.Popen(['xdotool', 'key'] + keys.split())
+                    return False
+            return True
+
+        timer = passmanager.GLib.timeout_add(100, answer)
+        action()
+        if not questions:
+            passmanager.GLib.source_remove(timer)
+        return ''.join(questions)
+
+    def pass_calls(self):
+        path = self.home / 'calls'
+        calls = path.read_text().splitlines() if path.exists() else []
+        path.write_text('')
+        return calls
+
+    def test_adding_asks_before_replacing(self):
+        window = self.window
+        window.notebook.set_current_page(1)
+
+        def save(name, keys):
+            window.manualNameEntry.set_text(name)
+            window.manualPasswordEntry.set_text('new')
+            window.manualConfirmEntry.set_text('new')
+            return self.press_in_dialog(keys, lambda: window.on_save_clicked(None))
+
+        question = 'web/github already exists. Replace it?'
+        for keys in ('Return', 'Escape'):
+            self.assertEqual(save('web/github', keys), question)
+            self.assertEqual(self.pass_calls(), [])
+            self.assertEqual(window.manualNameEntry.get_text(), 'web/github')
+        self.assertEqual(save('web/github', 'alt+y'), question)
+        self.assertEqual(self.pass_calls(), ['insert --multiline --force web/github'])
+        # A new name, including one that matches a folder, is saved without a question.
+        for name in ('web/new', 'web'):
+            self.assertEqual(save(name, 'Return'), '')
+            self.assertEqual(self.pass_calls(), ['insert --multiline --force ' + name])
+
+        window.generateRadio.set_active(True)
+        window.generateNameEntry.set_text('bank')
+        self.assertEqual(self.press_in_dialog('Return', lambda: window.on_save_clicked(None)),
+                         'bank already exists. Replace it?')
+        self.assertEqual(self.pass_calls(), [])
+
+    def test_moving_and_copying_ask_before_replacing(self):
+        window = self.window
+        window.notebook.set_current_page(2)
+        (self.home / '.password-store/web/bank.gpg').touch()
+
+        def execute(newPath, keys):
+            self.select(window.organizeTreeView, 'bank')
+            window.newPathEntry.set_text(newPath)
+            return self.press_in_dialog(keys, lambda: window.on_execute_clicked(None))
+
+        for radio, command in ((window.moveRadio, 'mv'), (window.copyRadio, 'cp')):
+            radio.set_active(True)
+            self.assertEqual(execute('web/gitlab', 'Return'), 'web/gitlab already exists. Replace it?')
+            self.assertEqual(self.pass_calls(), [])
+            self.assertEqual(window.newPathEntry.get_text(), 'web/gitlab')
+            # pass puts the entry inside a folder, so web means web/bank.
+            for newPath in ('web', 'web/'):
+                self.assertEqual(execute(newPath, 'Return'), 'web/bank already exists. Replace it?')
+            self.assertEqual(self.pass_calls(), [])
+            self.assertEqual(execute('web/gitlab', 'alt+y'), 'web/gitlab already exists. Replace it?')
+            self.assertEqual(self.pass_calls(), [command + ' --force bank web/gitlab'])
+            self.assertEqual(execute('mail', 'Return'), '')
+            self.assertEqual(self.pass_calls(), [command + ' --force bank mail'])
+
+    def test_editing_saves_without_a_question(self):
+        self.assertEqual(self.press_in_dialog(
+            'Return', lambda: self.window.save_manual_password('bank', 'new', '')), '')
+        self.assertEqual(self.pass_calls(), ['insert --multiline --force bank'])
+
+    def answer_error(self):
+        for dialog in Gtk.Window.list_toplevels():
+            if isinstance(dialog, Gtk.MessageDialog) and dialog.get_visible():
+                dialog.response(Gtk.ResponseType.OK)
+                return False
+        return True
 
 
 if __name__ == '__main__':

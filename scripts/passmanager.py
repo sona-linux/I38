@@ -18,6 +18,7 @@ import subprocess
 import shutil
 import os
 import re
+import tempfile
 from pathlib import Path
 
 class PassManager(Gtk.Window):
@@ -81,7 +82,8 @@ class PassManager(Gtk.Window):
         )
         dialog.run()
         dialog.destroy()
-        Gtk.main_quit()
+        # Gtk.main() has not started yet, so Gtk.main_quit() would not end the program.
+        raise SystemExit(1)
 
     def show_init_dialog(self):
         """Show dialog when password store is not initialized"""
@@ -99,8 +101,13 @@ class PassManager(Gtk.Window):
 
         # Add entry field for GPG ID
         contentArea = dialog.get_content_area()
+        gpgIdLabel = Gtk.Label(label="_GPG key ID:")
+        gpgIdLabel.set_use_underline(True)
+        gpgIdLabel.set_xalign(0)
         gpgIdEntry = Gtk.Entry()
         gpgIdEntry.set_placeholder_text("your-email@example.com or GPG ID")
+        gpgIdLabel.set_mnemonic_widget(gpgIdEntry)
+        contentArea.pack_start(gpgIdLabel, False, False, 0)
         contentArea.pack_start(gpgIdEntry, False, False, 5)
         dialog.show_all()
 
@@ -137,8 +144,7 @@ class PassManager(Gtk.Window):
             else:
                 self.show_error_and_exit(f"Failed to initialize pass: {result.stderr}")
         else:
-            self.destroy()
-            Gtk.main_quit()
+            raise SystemExit
 
     def detect_git_repo(self):
         """Check if password store is a git repository"""
@@ -257,6 +263,8 @@ class PassManager(Gtk.Window):
         self.metadataTextView = Gtk.TextView.new_with_buffer(self.metadataTextBuffer)
         self.metadataTextView.set_editable(False)
         self.metadataTextView.set_wrap_mode(Gtk.WrapMode.WORD)
+        self.metadataTextView.set_accepts_tab(False)
+        self.metadataTextView.get_accessible().set_name("Metadata")
         metadataScrolled.add(self.metadataTextView)
 
         # Button box
@@ -543,6 +551,8 @@ class PassManager(Gtk.Window):
         self.gitLogView = Gtk.TextView.new_with_buffer(self.gitLogBuffer)
         self.gitLogView.set_editable(False)
         self.gitLogView.set_wrap_mode(Gtk.WrapMode.WORD)
+        self.gitLogView.set_accepts_tab(False)
+        self.gitLogView.get_accessible().set_name("Commit history")
         logScrolled.add(self.gitLogView)
 
         # Update git status
@@ -635,12 +645,24 @@ class PassManager(Gtk.Window):
         fullPath = model.get_value(iterator, 1)
 
         searchLower = self.searchText.lower()
-        return (searchLower in name.lower() or
-                searchLower in fullPath.lower())
+        if searchLower in name.lower() or searchLower in fullPath.lower():
+            return True
+
+        # A hidden folder hides everything in it, so show folders that contain a match.
+        child = model.iter_children(iterator)
+        while child is not None:
+            if self.filter_passwords(model, child, data):
+                return True
+            child = model.iter_next(child)
+        return False
 
     def on_search_changed(self, entry):
         """Handle search changes"""
         self.searchText = entry.get_text()
+        # One search filters both lists, so keep both search boxes showing it.
+        for searchEntry in (self.searchEntry, self.organizeSearchEntry):
+            if searchEntry.get_text() != self.searchText:
+                searchEntry.set_text(self.searchText)
         if self.filteredStore:
             self.filteredStore.refilter()
 
@@ -652,6 +674,24 @@ class PassManager(Gtk.Window):
                 self.passwordTreeView.collapse_all()
                 if hasattr(self, 'organizeTreeView'):
                     self.organizeTreeView.collapse_all()
+
+    def current_list(self):
+        """Get the password list on the current tab, if it has one"""
+        return {0: self.passwordTreeView, 2: self.organizeTreeView}.get(self.notebook.get_current_page())
+
+    def focus_search(self):
+        """Focus the search box, switching to the Browse tab if this one has none"""
+        if self.current_list() is self.organizeTreeView:
+            self.organizeSearchEntry.grab_focus()
+        else:
+            self.notebook.set_current_page(0)
+            self.searchEntry.grab_focus()
+
+    def has_selected_text(self, widget):
+        """Check if a text field has text selected"""
+        if isinstance(widget, Gtk.Entry):
+            return bool(widget.get_selection_bounds())
+        return isinstance(widget, Gtk.TextView) and widget.get_buffer().get_has_selection()
 
     def get_selected_password(self, treeView):
         """Get currently selected password path"""
@@ -676,16 +716,21 @@ class PassManager(Gtk.Window):
         if not passwordName:
             return
 
-        result = subprocess.run(
-            ['pass', 'show', '--clip', passwordName],
-            capture_output=True,
-            text=True
-        )
+        # xclip stays running and holds the output open until the clipboard is cleared.
+        # Reading it through a pipe would freeze the window until then.
+        with tempfile.TemporaryFile(mode='w+') as errorFile:
+            result = subprocess.run(
+                ['pass', 'show', '--clip', passwordName],
+                stdout=subprocess.DEVNULL,
+                stderr=errorFile
+            )
+            errorFile.seek(0)
+            errorText = errorFile.read()
 
         if result.returncode == 0:
             self.play_sound_effect(800, 0.1)
         else:
-            self.show_error(f"Copy failed: {result.stderr}")
+            self.show_error(f"Copy failed: {errorText}")
 
     def show_metadata(self, passwordName):
         """Display non-password lines in TextView"""
@@ -817,13 +862,15 @@ class PassManager(Gtk.Window):
         contentArea.set_border_width(10)
 
         # Password entry
-        passwordLabel = Gtk.Label(label="Password:")
+        passwordLabel = Gtk.Label(label="_Password:")
+        passwordLabel.set_use_underline(True)
         passwordLabel.set_xalign(0)
         contentArea.pack_start(passwordLabel, False, False, 0)
 
         passwordEntry = Gtk.Entry()
         passwordEntry.set_text(password)
         passwordEntry.set_visibility(False)
+        passwordLabel.set_mnemonic_widget(passwordEntry)
         contentArea.pack_start(passwordEntry, False, False, 0)
 
         # Show password checkbox
@@ -832,7 +879,8 @@ class PassManager(Gtk.Window):
         contentArea.pack_start(showCheck, False, False, 0)
 
         # Metadata TextView
-        metadataLabel = Gtk.Label(label="Metadata:")
+        metadataLabel = Gtk.Label(label="_Metadata:")
+        metadataLabel.set_use_underline(True)
         metadataLabel.set_xalign(0)
         contentArea.pack_start(metadataLabel, False, False, 0)
 
@@ -843,6 +891,8 @@ class PassManager(Gtk.Window):
         metadataBuffer.set_text(metadata)
         metadataView = Gtk.TextView.new_with_buffer(metadataBuffer)
         metadataView.set_wrap_mode(Gtk.WrapMode.WORD)
+        metadataView.set_accepts_tab(False)
+        metadataLabel.set_mnemonic_widget(metadataView)
         metadataScrolled.add(metadataView)
         contentArea.pack_start(metadataScrolled, True, True, 0)
 
@@ -892,6 +942,33 @@ class PassManager(Gtk.Window):
             self.populate_password_list()
         else:
             self.show_error(f"Copy failed: {result.stderr}")
+
+    def confirm_replace(self, newPath, oldPath=None):
+        """Ask before replacing a password. oldPath is the entry being moved or copied, if any."""
+        passwordStoreDir = Path.home() / '.password-store'
+        target = newPath.strip('/')
+        # Like pass, put the entry inside when the new path is a folder.
+        if oldPath and (newPath.endswith('/') or (passwordStoreDir / target).is_dir()):
+            target = f"{target}/{oldPath.split('/')[-1]}".lstrip('/')
+        if target == oldPath or not (passwordStoreDir / f"{target}.gpg").exists():
+            return True
+
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            flags=0,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.YES_NO,
+            text=f"{target} already exists. Replace it?"
+        )
+        dialog.format_secondary_text(
+            "The password saved there now will be lost (unless using git)."
+        )
+        dialog.set_default_response(Gtk.ResponseType.NO)
+        dialog.get_widget_for_response(Gtk.ResponseType.NO).grab_focus()
+
+        response = dialog.run()
+        dialog.destroy()
+        return response == Gtk.ResponseType.YES
 
     def delete_password(self, passwordPath):
         """Delete password with confirmation"""
@@ -1078,6 +1155,8 @@ class PassManager(Gtk.Window):
         keyval = event.keyval
         ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
         alt = event.state & Gdk.ModifierType.MOD1_MASK
+        focus = self.get_focus()
+        typing = isinstance(focus, Gtk.Entry) or (isinstance(focus, Gtk.TextView) and focus.get_editable())
 
         # Escape: Clear search or close
         if keyval == Gdk.KEY_Escape:
@@ -1088,14 +1167,15 @@ class PassManager(Gtk.Window):
             return True
 
         # / or Ctrl+F: Focus search
-        if keyval == Gdk.KEY_slash or (ctrl and keyval == Gdk.KEY_f):
-            if hasattr(self, 'searchEntry'):
-                self.searchEntry.grab_focus()
+        if (keyval == Gdk.KEY_slash and not typing) or (ctrl and keyval == Gdk.KEY_f):
+            self.focus_search()
             return True
 
-        # Ctrl+C: Copy password
+        # Ctrl+C: Copy the selected text, or else the password
         if ctrl and keyval == Gdk.KEY_c:
-            fullPath, name = self.get_selected_password(self.passwordTreeView)
+            if self.has_selected_text(focus) or self.current_list() is None:
+                return False
+            fullPath, name = self.get_selected_password(self.current_list())
             if fullPath:
                 self.copy_to_clipboard(fullPath)
             return True
@@ -1114,9 +1194,9 @@ class PassManager(Gtk.Window):
                 self.edit_password(fullPath)
             return True
 
-        # Delete: Delete password
-        if keyval == Gdk.KEY_Delete:
-            fullPath, name = self.get_selected_password(self.organizeTreeView)
+        # Delete: Delete the password selected in the focused list
+        if keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete) and focus is not None and focus is self.current_list():
+            fullPath, name = self.get_selected_password(focus)
             if fullPath:
                 self.delete_password(fullPath)
             return True
@@ -1191,6 +1271,8 @@ class PassManager(Gtk.Window):
             if password != confirm:
                 self.show_error("Passwords do not match")
                 return
+            if passwordName and password and not self.confirm_replace(passwordName):
+                return
 
             start, end = self.manualMetadataBuffer.get_bounds()
             metadata = self.manualMetadataBuffer.get_text(start, end, False)
@@ -1204,6 +1286,8 @@ class PassManager(Gtk.Window):
         else:
             # Generate password
             passwordName = self.generateNameEntry.get_text().strip()
+            if passwordName and not self.confirm_replace(passwordName):
+                return
             length = int(self.lengthSpin.get_value())
             includeSymbols = self.symbolsCheck.get_active()
 
@@ -1232,12 +1316,16 @@ class PassManager(Gtk.Window):
             if not newPath:
                 self.show_error("Please enter new path")
                 return
+            if not self.confirm_replace(newPath, fullPath):
+                return
             self.move_password(fullPath, newPath)
             self.newPathEntry.set_text("")
         elif self.copyRadio.get_active():
             newPath = self.newPathEntry.get_text().strip()
             if not newPath:
                 self.show_error("Please enter new path")
+                return
+            if not self.confirm_replace(newPath, fullPath):
                 return
             self.copy_password_entry(fullPath, newPath)
             self.newPathEntry.set_text("")
@@ -1729,6 +1817,10 @@ class PassManager(Gtk.Window):
 
         # Reconnect signals
         self.setup_accessibility()
+
+        # The new lists start empty
+        self.searchText = ""
+        self.populate_password_list()
 
         # Show all and switch to Git tab
         self.show_all()

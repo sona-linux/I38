@@ -12,10 +12,13 @@
 
 set -euo pipefail
 
-pidFile="/tmp/i38SlideshowRecord.pid"
-metaFile="/tmp/i38SlideshowRecord.meta"
-lockDir="/tmp/i38SlideshowRecord.lock"
-audioPrefix="/tmp/i38SlideshowRecord"
+# The meta file is sourced, so it must be somewhere other users cannot write.
+stateDir="${XDG_RUNTIME_DIR:-}"
+if [[ ! -d "$stateDir" ]] || [[ ! -O "$stateDir" ]] || [[ ! -w "$stateDir" ]]; then
+    stateDir="${XDG_CACHE_HOME:-${HOME}/.cache}/i38"
+fi
+metaFile="${stateDir}/i38SlideshowRecord.meta"
+lockFile="${stateDir}/i38SlideshowRecord.lock"
 videosDir="${HOME}/Videos"
 progressTitle="I38"
 defaultSink=""
@@ -27,12 +30,14 @@ show_message_dialog() {
     local dialogTitle="$1"
     local messageText="$2"
 
+    # The work is over once a dialog opens, so let the key be used again.
+    release_lock
     printf '%b\n' "$messageText" | yad --text-info \
         --title "$dialogTitle" \
         --show-cursor \
         --button "OK:0" \
         --width 600 \
-        --height 260
+        --height 260 || true
 }
 
 show_error_dialog() {
@@ -45,19 +50,20 @@ show_info_dialog() {
     show_message_dialog "$progressTitle" "$messageText"
 }
 
-cleanup_lock() {
-    rmdir "$lockDir" 2>/dev/null || true
+# The kernel drops this lock if the script is killed. Programs that outlive the
+# script are started with 9>&- so they do not keep it.
+acquire_lock() {
+    mkdir -p "$stateDir"
+    exec 9> "$lockFile"
+    flock -n 9 || exit 0
 }
 
-acquire_lock() {
-    if ! mkdir "$lockDir" 2>/dev/null; then
-        exit 0
-    fi
-    trap cleanup_lock EXIT
+release_lock() {
+    flock -u 9 2>/dev/null || true
 }
 
 require_commands() {
-    local requiredCommands=(ffmpeg ffprobe pactl spd-say yad mktemp base64)
+    local requiredCommands=(ffmpeg ffprobe pactl spd-say yad mktemp base64 flock)
     local requiredCommand
 
     for requiredCommand in "${requiredCommands[@]}"; do
@@ -116,9 +122,9 @@ detect_mic_source() {
 
 start_countdown() {
     local countValue
-    spd-say -Cw "Recording in"
+    spd-say -Cw "Recording in" 9>&- || true
     for countValue in 3 2 1; do
-        spd-say -Cw "$countValue"
+        spd-say -Cw "$countValue" 9>&- || true
         sleep 1
     done
 }
@@ -131,9 +137,9 @@ play_recording_tone() {
     fi
 
     if [[ "$toneType" == "start" ]]; then
-        play -qV0 "|sox -np synth .07 sq 400" "|sox -np synth .5 sq 800" fade h 0 .5 .5 norm -20
+        play -qV0 "|sox -np synth .07 sq 400" "|sox -np synth .5 sq 800" fade h 0 .5 .5 norm -20 || true
     else
-        play -qV0 "|sox -np synth .07 sq 400" "|sox -np synth .5 sq 800" fade h 0 .5 .5 norm -20 reverse
+        play -qV0 "|sox -np synth .07 sq 400" "|sox -np synth .5 sq 800" fade h 0 .5 .5 norm -20 reverse || true
     fi
 }
 
@@ -143,9 +149,9 @@ write_meta_file() {
     local sourceName="$3"
 
     {
-        echo "recordPid=${recordPid}"
-        echo "audioPath=${audioPath}"
-        echo "sourceName=${sourceName}"
+        printf 'recordPid=%q\n' "$recordPid"
+        printf 'audioPath=%q\n' "$audioPath"
+        printf 'sourceName=%q\n' "$sourceName"
         echo "startEpoch=$(date +%s)"
     } > "$metaFile"
 }
@@ -161,12 +167,34 @@ load_meta_file() {
 }
 
 remove_record_state() {
-    rm -f "$pidFile" "$metaFile"
+    rm -f "$metaFile"
 }
 
 is_pid_running() {
     local targetPid="$1"
     kill -0 "$targetPid" 2>/dev/null
+}
+
+# After a crash or reboot the saved pid may belong to another program.
+is_recorder_running() {
+    local recordPid="$1"
+    local audioPath="$2"
+    [[ -n "$recordPid" ]] && [[ -n "$audioPath" ]] || return 1
+    [[ "$(ps -ww -o args= -p "$recordPid" 2>/dev/null)" == *"$audioPath"* ]]
+}
+
+# Succeeds once audio reaches the file, and fails if ffmpeg exits or gets none.
+wait_for_audio() {
+    local recordPid="$1"
+    local audioPath="$2"
+    local waitCount
+
+    for ((waitCount = 0; waitCount < 100; waitCount++)); do
+        is_pid_running "$recordPid" || return 1
+        [[ -s "$audioPath" ]] && return 0
+        sleep 0.1
+    done
+    return 1
 }
 
 start_recording() {
@@ -176,10 +204,14 @@ start_recording() {
 
     verify_pulse_monitor
     detect_mic_source
+
+    if ! mkdir -p "$videosDir" || ! tempAudioPath="$(mktemp "${videosDir}/I38-recording-$(date +%s)-XXXXXX.ogg")"; then
+        show_error_dialog "Could not create a recording in ${videosDir}"
+        exit 1
+    fi
+
     start_countdown
     play_recording_tone "start"
-
-    tempAudioPath="$(mktemp "${audioPrefix}-$(date +%s)-XXXXXX.ogg")"
 
     if [[ -n "$micSource" ]]; then
         ffmpeg -nostdin -y \
@@ -187,17 +219,24 @@ start_recording() {
             -f pulse -i "$micSource" \
             -filter_complex "[1:a]volume=${micGainDb}dB,alimiter=limit=0.95[micBoosted];[0:a][micBoosted]amix=inputs=2:duration=longest:dropout_transition=3[audioMix]" \
             -map "[audioMix]" \
-            -c:a libvorbis \
-            "$tempAudioPath" >/dev/null 2>&1 &
+            -c:a libvorbis -flush_packets 1 \
+            "$tempAudioPath" >/dev/null 2>&1 9>&- &
         sourceName="${sourceMonitor}+${micSource}"
     else
-        ffmpeg -nostdin -y -f pulse -i "$sourceMonitor" -c:a libvorbis "$tempAudioPath" >/dev/null 2>&1 &
+        ffmpeg -nostdin -y -f pulse -i "$sourceMonitor" -c:a libvorbis -flush_packets 1 "$tempAudioPath" >/dev/null 2>&1 9>&- &
         sourceName="$sourceMonitor"
     fi
     recordPid="$!"
 
-    echo "$recordPid" > "$pidFile"
     write_meta_file "$recordPid" "$tempAudioPath" "$sourceName"
+
+    if ! wait_for_audio "$recordPid" "$tempAudioPath"; then
+        stop_recorder_pid "$recordPid"
+        remove_record_state
+        rm -f "$tempAudioPath"
+        show_error_dialog "Recording could not start. No audio was received from: ${sourceName}"
+        exit 1
+    fi
 }
 
 stop_recorder_pid() {
@@ -283,6 +322,7 @@ build_video() {
         -c:v libx264 -crf 18 -preset veryfast -r 30 -pix_fmt yuv420p \
         -af "$audioNormalizeFilter" \
         "${audioCodecArgs[@]}" \
+        -ar 48000 \
         -shortest \
         "$outputPath" >/dev/null 2>&1
 }
@@ -327,6 +367,7 @@ show_progress_for_pid() {
 
 convert_recording() {
     local audioPath="$1"
+    local note="$2"
     local imageDir
     local outputContainer
     local outputPath
@@ -356,34 +397,31 @@ convert_recording() {
     rm -rf "$imageDir"
 
     if [[ "$convertStatus" -ne 0 ]]; then
-        show_error_dialog "Video conversion failed. Audio kept at: ${audioPath}"
+        rm -f "$outputPath"
+        show_error_dialog "${note}Video conversion failed. Audio kept at: ${audioPath}"
         return 1
     fi
 
     rm -f "$audioPath"
-    show_info_dialog "Video created and saved to: ${outputPath}"
+    show_info_dialog "${note}Video created and saved to: ${outputPath}"
     return 0
 }
 
 stop_recording() {
-    local fallbackPid="${1:-}"
-    local recordPid
-    local audioPath
+    local recordPid=""
+    local audioPath=""
+    local note=""
 
     if ! load_meta_file; then
-        if [[ -n "$fallbackPid" ]] && is_pid_running "$fallbackPid"; then
-            stop_recorder_pid "$fallbackPid"
-        fi
         remove_record_state
         show_error_dialog "No recording metadata found."
         return 1
     fi
 
-    recordPid="${recordPid:-$fallbackPid}"
-    audioPath="${audioPath:-}"
-
-    if [[ -n "$recordPid" ]] && is_pid_running "$recordPid"; then
+    if is_recorder_running "$recordPid" "$audioPath"; then
         stop_recorder_pid "$recordPid"
+    else
+        note="The recording stopped early, so its end may be missing.\n\n"
     fi
 
     play_recording_tone "stop"
@@ -391,30 +429,23 @@ stop_recording() {
     remove_record_state
 
     if [[ -z "$audioPath" ]] || [[ ! -s "$audioPath" ]]; then
-        show_error_dialog "Recorded audio file was not found."
+        [[ -n "$audioPath" ]] && rm -f "$audioPath"
+        show_error_dialog "${note}Recorded audio file was not found."
         return 1
     fi
 
-    convert_recording "$audioPath"
+    convert_recording "$audioPath" "$note"
 }
 
 main() {
-    local existingPid
-
-    acquire_lock
     require_commands
+    acquire_lock
 
-    if [[ -f "$pidFile" ]]; then
-        existingPid="$(cat "$pidFile" 2>/dev/null || true)"
-        if [[ -n "$existingPid" ]] && is_pid_running "$existingPid"; then
-            stop_recording "$existingPid"
-            exit $?
-        fi
-
-        remove_record_state
+    if [[ -f "$metaFile" ]]; then
+        stop_recording
+    else
+        start_recording
     fi
-
-    start_recording
 }
 
 main "$@"

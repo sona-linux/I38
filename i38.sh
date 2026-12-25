@@ -44,8 +44,8 @@ if ! command -v xdg-open &> /dev/null ; then
     missing+=("xdg-utils")
 fi
 if command -v python3 &> /dev/null ; then
-    if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 6))' &> /dev/null ; then
-        missing+=("python3>=3.6")
+    if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' &> /dev/null ; then
+        missing+=("python3>=3.9")
     fi
     if ! python3 -c 'import i3ipc' &> /dev/null ; then
         missing+=("python-i3ipc")

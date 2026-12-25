@@ -23,7 +23,7 @@ Required for the setup script and generated I38 configuration:
 - i3-wm: The i3 window manager.
 - jq: For reading i3 state.
 - pandoc or markdown: To generate html files.
-- python3 (3.6 or newer): For core I38 scripts, including the desktop and run dialogs.
+- python3 (3.9 or newer): For core I38 scripts, including the desktop and run dialogs.
 - python-gobject: For the accessible GTK application menu, run dialog, and desktop dialog.
 - python-i3ipc: For i3 integration scripts.
 - rsync: For installing I38 scripts without generated Python cache files.
@@ -235,7 +235,7 @@ The weather settings check uses a private display and a fake network. It needs X
 I38_PRIVATE_WEATHER_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_weather.py
 ```
 
-The keyboard check for the notes application and run dialog needs Xvfb, i3, and xdotool.
+The keyboard check for the notes application, run dialog, and password manager needs Xvfb, i3, xdotool, and xclip.
 
 ```bash
 I38_PRIVATE_KEYBOARD_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_keyboard.py
