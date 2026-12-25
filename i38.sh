@@ -1640,8 +1640,6 @@ bindsym Mod1+Shift+u exec --no-startup-id play -qV0 "| sox -np synth 0.03 sin 20
 bindsym Mod1+b exec --no-startup-id ${i3Path}/scripts/battery_status.sh, mode "default"
 #Check controller battery status
 bindsym g exec ${i3Path}/scripts/game_controller.sh -s, mode "default"
-# AI Assistant bound to a
-bindsym a exec ${i3Path}/scripts/ai.py, mode "default"
 # Toggle desktop audio recording and slideshow video conversion
 bindsym Mod1+Shift+r exec --no-startup-id ${i3Path}/scripts/slideshow_record_toggle.sh, mode "default"
 # Get a list of windows in the current workspace

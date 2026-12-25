@@ -59,19 +59,6 @@ Optional features use these packages when installed:
 - xprintidle: For screen lock autolock.
 - xzoom: Lightweight magnifier, bound by I38 when installed.
 
-### AI Assistant (Optional)
-
-- claude: Claude Code CLI for Claude AI integration. Install from https://claude.ai/code
-- ollama: Local AI models. Install from https://ollama.ai
-- python-requests: For Ollama integration.
-
-### Voice Mode (Optional)
-
-- python-speechrecognition: For voice input recognition.
-- python-pyaudio: For audio recording.
-- pocketsphinx: Offline speech recognition fallback.
-- flac: Better audio encoding for speech recognition.
-
 ### Dependency Helpers
 
 Distro-specific dependency helpers live in `extra/`. On Arch Linux, run:
@@ -164,7 +151,7 @@ All scripts live in `scripts/` and are installed to `~/.config/i3/scripts/`. The
 - Launching: Accessible application menu (`menu.py`), run dialog (`run_dialog.py`), and the I38 Desktop dialog (`desktop.py`) with a desktop shortcut creator that supports files, folders, applications, web links, and Windows programs through Wine (`shortcut_creator.py`, `shortcuts.py`).
 - Panels: Experimental Sound Manager (`sound_manager.py`), notes (`notes.py`), passwords using `pass` (`passmanager.py`), reminders (`reminder.sh`), weather, system information, battery, and Magic Wormhole file transfer (`wormhole.py`).
 - Panel, system tray and notifications: Control+Alt+Tab opens or closes i38-tray, which provides launchers for I38 tools, a Power tab for locking, logging out, rebooting and powering off, the current weather, keyboard-accessible tray applications, notification popups and notification history. F1 shows the panel's keybindings. Escape or Control+g closes the panel.
-- Productivity: Clipboard history (`i38-clipboard.py`), bookmarks (`bookmarks.sh`), window list (`window_list.sh`), and an AI assistant using Claude Code or Ollama, with optional voice input (`ai.py`).
+- Productivity: Clipboard history (`i38-clipboard.py`), bookmarks (`bookmarks.sh`), and window list (`window_list.sh`).
 - Accessibility tools: OCR of the screen (`ocr.py`), brightness control and screen curtain (`screen_controller.sh`), xzoom magnifier, larger mouse cursor, and a key to move the pointer to the focused window (`find_mouse.sh`).
 - Screen lock: I38Lock, a PAM-backed locker, or the legacy PIN lock, which is a privacy screen only and not a secure lock (`screenlock.sh`, `screenlock_autolock.sh`).
 - Background services: i3 lockup watchdog (`i3_watchdog.sh`), I38 update check (`i38-update-check.sh`), battery alerts (`battery_alert.sh`), and Steam game focus (`steam_games.py`).
