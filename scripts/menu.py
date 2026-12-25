@@ -10,28 +10,28 @@
                                                                                                                                                                           
 # You should have received a copy of the GNU General Public License along with I38. If not, see <https://www.gnu.org/licenses/>.
 
-import os
-import configparser
 from pathlib import Path
 from collections import defaultdict
 import gi
 gi.require_version('Gtk', '3.0')
 gi.require_version('Atk', '1.0')
 from gi.repository import Gtk, Gdk, GLib, Atk
+from shortcuts import DesktopAppInfo
 
 def read_desktop_files(paths):
-    desktopEntries = []
-    for path in paths:
-        if not Path(path).exists():
-            continue
-        for file in Path(path).rglob('*.desktop'):
-            try:
-                config = configparser.ConfigParser(interpolation=None)
-                config.read(file, encoding='utf-8')
-                desktopEntries.append(config)
-            except (UnicodeDecodeError, configparser.Error):
+    """Return the applications to list. Earlier folders override later ones."""
+    desktopEntries = {}
+    for path in map(Path, paths):
+        for file in path.rglob('*.desktop'):
+            desktopId = str(file.relative_to(path)).replace('/', '-')
+            if desktopId in desktopEntries:
                 continue
-    return desktopEntries
+            try:
+                desktopEntries[desktopId] = DesktopAppInfo.new_from_filename(str(file))
+            except TypeError:
+                # Hidden, damaged, or its program is not installed.
+                desktopEntries[desktopId] = None
+    return [entry for entry in desktopEntries.values() if entry is not None]
 
 userApplicationsPath = Path.home() / '.local/share/applications'
 systemApplicationsPath = Path('/usr/share/applications')
@@ -93,36 +93,22 @@ categoryMap = {
 
 # First, gather all applications by category
 categoryApps = defaultdict(dict)
-subcategories = defaultdict(set)
 
 for entry in desktopEntries:
-    try:
-        # Check if NoDisplay=true is set
-        if entry.getboolean('Desktop Entry', 'NoDisplay', fallback=False):
-            continue
-            
-        name = entry.get('Desktop Entry', 'Name', fallback=None)
-        execCommand = entry.get('Desktop Entry', 'Exec', fallback=None)
-        
-        if not name or not execCommand:
-            continue
-            
-        entryCategories = entry.get('Desktop Entry', 'Categories', fallback='').split(';')
-        
-        # For applications with categories
-        mainCategory = None
-        validCategories = [cat for cat in entryCategories if cat.strip()]
-        
-        if validCategories:
-            # Use first valid category as main
-            mainCategory = categoryMap.get(validCategories[0], validCategories[0])
-            categoryApps[mainCategory][name] = execCommand
-        else:
-            # If no category was found, add to "Other"
-            categoryApps["Other"][name] = execCommand
-            
-    except (configparser.NoOptionError, KeyError):
+    if entry.get_nodisplay() or entry.get_is_hidden() or not entry.get_commandline():
         continue
+
+    name = entry.get_name()
+    validCategories = [cat for cat in (entry.get_categories() or '').split(';') if cat.strip()]
+
+    if validCategories:
+        # Use first valid category as main
+        mainCategory = categoryMap.get(validCategories[0], validCategories[0])
+    else:
+        # If no category was found, add to "Other"
+        mainCategory = "Other"
+    # The first folder searched wins when two applications share a name.
+    categoryApps[mainCategory].setdefault(name, entry.get_filename())
 
 # Ensure we have an "All Applications" category that contains everything
 allApps = {}
@@ -144,7 +130,7 @@ class I38_Tab_Menu(Gtk.Window):
         self.searchBox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         
         # Create completion for the search entry
-        self.completionStore = Gtk.ListStore(str, str)  # Name, Exec
+        self.completionStore = Gtk.ListStore(str, str)  # Name, desktop file
         self.completion = Gtk.EntryCompletion()
         self.completion.set_model(self.completionStore)
         self.completion.set_text_column(0)
@@ -190,13 +176,12 @@ class I38_Tab_Menu(Gtk.Window):
             sortedCategories.insert(0, "All Applications")
         
         # Create tabs - defer TreeView creation for performance
+        # The position in this list is the tab's page number, so leave out empty categories.
+        sortedCategories = [category for category in sortedCategories if categoryApps[category]]
         self.tabCategories = sortedCategories
         self.createdTabs = set()  # Track which tabs have been created
         
-        for i, category in enumerate(sortedCategories):
-            if not categoryApps[category]:  # Skip empty categories
-                continue
-                
+        for category in sortedCategories:
             # Create placeholder scrolled window
             scrolledWindow = Gtk.ScrolledWindow()
             scrolledWindow.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -241,13 +226,12 @@ class I38_Tab_Menu(Gtk.Window):
             return
             
         # Create a TreeStore for this category
-        store = Gtk.TreeStore(str, str)  # Columns: Name, Exec
+        store = Gtk.TreeStore(str, str)  # Columns: name, desktop file
         self.stores[category] = store
         
         # Add applications to this category's store (simplified - no subcategories)
-        sortedApps = sorted(categoryApps[category].items())
-        for appName, appExec in sortedApps:
-            store.append(None, [appName, appExec])
+        for appName, desktopFile in sorted(categoryApps[category].items()):
+            store.append(None, [appName, desktopFile])
         
         # Create TreeView for this category
         treeView = Gtk.TreeView(model=store)
@@ -277,15 +261,17 @@ class I38_Tab_Menu(Gtk.Window):
         """Populate completion store with all available applications"""
         self.completionStore.clear()
         
-        # Add all applications from all categories
-        for tabName, appDict in categoryApps.items():
-            for appName, execCommand in sorted(appDict.items()):
-                self.completionStore.append([appName, execCommand])
+        for appName, desktopFile in sorted(allApps.items()):
+            self.completionStore.append([appName, desktopFile])
                 
     def on_switch_page(self, notebook, page, pageNum):
         # Create tab content if not already created
         self.create_tab_content(pageNum)
-        
+
+        # Searching shows the first tab. Stay in the search box so typing can go on.
+        if self.inSearchMode:
+            return
+
         # Focus the TreeView in the newly selected tab
         tab = notebook.get_nth_page(pageNum)
         for child in tab.get_children():
@@ -293,60 +279,35 @@ class I38_Tab_Menu(Gtk.Window):
                 child.grab_focus()
                 break
     
+    def launch(self, desktopFile):
+        """Start an application and close the menu"""
+        message = ""
+        try:
+            if DesktopAppInfo.new_from_filename(desktopFile).launch([], None):
+                Gtk.main_quit()
+                return
+        except (GLib.Error, TypeError) as e:
+            message = getattr(e, 'message', str(e))
+        # The error dialog takes the focus, which would otherwise close the menu.
+        self.handler_block_by_func(self.on_focus_out)
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            flags=0,
+            message_type=Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.OK,
+            text=f"Failed to launch application: {message}"
+        )
+        dialog.run()
+        dialog.destroy()
+        self.handler_unblock_by_func(self.on_focus_out)
+
     def on_row_activated(self, treeView, path, column):
         model = treeView.get_model()
-        treeIter = model.get_iter(path)
-        execCommand = model.get_value(treeIter, 1)
-        
-        if execCommand:
-            # Launch the application
-            cmdParts = execCommand.split()
-            # Remove field codes like %f, %F, %u, %U
-            cleanCmd = [p for p in cmdParts if not (p.startswith('%') and len(p) == 2)]
-            cleanCmd = ' '.join(cleanCmd)
-            
-            # Use GLib.spawn_command_line_async for better process handling
-            try:
-                GLib.spawn_command_line_async(cleanCmd)
-                Gtk.main_quit()
-            except GLib.Error as e:
-                dialog = Gtk.MessageDialog(
-                    transient_for=self,
-                    flags=0,
-                    message_type=Gtk.MessageType.ERROR,
-                    buttons=Gtk.ButtonsType.OK,
-                    text=f"Failed to launch application: {e.message}"
-                )
-                dialog.run()
-                dialog.destroy()
-    
+        self.launch(model.get_value(model.get_iter(path), 1))
+
     def on_completion_match(self, completion, model, iterator):
         """Handle when a completion item is selected"""
-        appName = model[iterator][0]
-        execCommand = model[iterator][1]
-        
-        if execCommand:
-            # Launch the application
-            cmdParts = execCommand.split()
-            # Remove field codes like %f, %F, %u, %U
-            cleanCmd = [p for p in cmdParts if not (p.startswith('%') and len(p) == 2)]
-            cleanCmd = ' '.join(cleanCmd)
-            
-            # Use GLib.spawn_command_line_async for better process handling
-            try:
-                GLib.spawn_command_line_async(cleanCmd)
-                Gtk.main_quit()
-            except GLib.Error as e:
-                dialog = Gtk.MessageDialog(
-                    transient_for=self,
-                    flags=0,
-                    message_type=Gtk.MessageType.ERROR,
-                    buttons=Gtk.ButtonsType.OK,
-                    text=f"Failed to launch application: {e.message}"
-                )
-                dialog.run()
-                dialog.destroy()
-                
+        self.launch(model[iterator][1])
         return True
     
     def on_search_changed(self, entry):
@@ -359,7 +320,7 @@ class I38_Tab_Menu(Gtk.Window):
             self.notebook.set_current_page(0)
         
         currentTab = self.notebook.get_current_page()
-        tabName = list(self.treeViews.keys())[currentTab]
+        tabName = self.tabCategories[currentTab]
         treeView = self.treeViews[tabName]
         store = self.stores[tabName]
         
@@ -384,14 +345,13 @@ class I38_Tab_Menu(Gtk.Window):
         # Clear and repopulate with filtered results
         self.completionStore.clear()
         
-        for tabName, appDict in categoryApps.items():
-            for appName, execCommand in sorted(appDict.items()):
-                if searchText.lower() in appName.lower():
-                    self.completionStore.append([appName, execCommand])
+        for appName, desktopFile in sorted(allApps.items()):
+            if searchText.lower() in appName.lower():
+                self.completionStore.append([appName, desktopFile])
     
     def filter_applications(self, store, searchText):
         """Show/hide applications based on search text"""
-        def filterRow(model, iterator):
+        def filterRow(model, iterator, data):
             if not self.inSearchMode:
                 return True
                 
@@ -439,7 +399,7 @@ class I38_Tab_Menu(Gtk.Window):
                 
             # If not in completion mode, move focus to the treeview
             currentTab = self.notebook.get_current_page()
-            tabName = list(self.treeViews.keys())[currentTab]
+            tabName = self.tabCategories[currentTab]
             treeView = self.treeViews[tabName]
             treeView.grab_focus()
             
@@ -470,7 +430,7 @@ class I38_Tab_Menu(Gtk.Window):
         if searchText:
             # Focus on the first result if any
             currentTab = self.notebook.get_current_page()
-            tabName = list(self.treeViews.keys())[currentTab]
+            tabName = self.tabCategories[currentTab]
             treeView = self.treeViews[tabName]
             model = treeView.get_model()
             
@@ -490,7 +450,7 @@ class I38_Tab_Menu(Gtk.Window):
                 self.typedText = ""
                 # Announce reset
                 current_tab = self.notebook.get_current_page()
-                tab_name = list(self.treeViews.keys())[current_tab]
+                tab_name = self.tabCategories[current_tab]
                 treeView = self.treeViews[tab_name]
                 treeView.get_accessible().set_name(f"Type reset. {tab_name} applications")
                 return True
@@ -586,7 +546,7 @@ class I38_Tab_Menu(Gtk.Window):
             
             # Announce the letters being typed
             current_tab = self.notebook.get_current_page()
-            tab_name = list(self.treeViews.keys())[current_tab]
+            tab_name = self.tabCategories[current_tab]
             treeView = self.treeViews[tab_name]
             treeView.get_accessible().set_name(f"Typed: {self.typedText}")
             

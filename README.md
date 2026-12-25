@@ -241,6 +241,12 @@ The keyboard check for the notes application, run dialog, and password manager n
 I38_PRIVATE_KEYBOARD_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_keyboard.py
 ```
 
+The applications menu check needs Xvfb, i3, and xdotool.
+
+```bash
+I38_PRIVATE_MENU_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_menu.py
+```
+
 Automated checks do not prove audible output, speech, Braille, or physical key behavior. Test changes live with Cthulhu and Orca. The desktop shortcut creator has no automated checks.
 
 ### AI-assisted contributions

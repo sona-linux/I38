@@ -24,11 +24,13 @@ export DIALOGOPTS='--no-lines --visit-items'
 
 # Fetch submodules missing after a clone without --recursive, and move them to the
 # commit this I38 checkout records (for example, after a git pull).
-if [[ -f .gitmodules && -e .git ]] && command -v git &> /dev/null ; then
-    if ! git submodule --quiet update --init --recursive ; then
-        echo "Could not update submodules. Check your network connection and try again." >&2
+update_submodules() {
+    if [[ -f .gitmodules && -e .git ]] && command -v git &> /dev/null ; then
+        if ! git submodule --quiet update --init --recursive ; then
+            echo "Could not update submodules. Check your network connection and try again." >&2
+        fi
     fi
-fi
+}
 
 # Check to make sure minimum requirements are installed.
 declare -a missing=()
@@ -138,7 +140,7 @@ keyboard_menu() {
         "lv" "Latvian"
         "lt" "Lithuanian"
         "mk" "Macedonian"
-        "mv" "Malay (Jawi, Arabic Keyboard)"
+        "my" "Malay (Jawi, Arabic Keyboard)"
         "mt" "Maltese"
         "mao" "Maori"
         "mn" "Mongolian"
@@ -514,6 +516,18 @@ terminal_command() {
     fi
 }
 
+# The i3 exec arguments for a program key. Without a program, the key says what is missing.
+program_command() {
+    local programPath="$1"
+    local description="$2"
+
+    if [[ -n "$programPath" ]]; then
+        echo "$programPath"
+    else
+        echo "--no-startup-id spd-say -P important -Cw \"No ${description} is set up. Install one and run I38 setup again.\""
+    fi
+}
+
 load_config() {
     # Load existing configuration if available
     if [[ -f "$configFile" ]]; then
@@ -605,12 +619,12 @@ write_xinitrc()
 if [[ -f "$HOME/.xinitrc" ]]; then
 yesno "This will overwrite your existing $HOME/.xinitrc file. Do you want to continue?" || exit 0
 fi
-if yesno "Do you want to launch i3 without an isolated D-Bus session? Selecting No will keep the dbus-session-launch wrapper."; then
-    sessionCommand="exec -- i3"
+if yesno "Do you want to launch i3 without an isolated D-Bus session? Selecting No will start i3 with dbus-run-session."; then
+    sessionCommand="exec i3"
 else
-    sessionCommand="exec dbus-session-launch -- i3"
+    sessionCommand="exec dbus-run-session -- i3"
 fi
-cat << 'EOF' > ~/.xinitrc
+newXinitrc="$(cat << 'EOF'
 #!/bin/sh
 #
 # ~/.xinitrc
@@ -629,7 +643,13 @@ fi
 [ -f /etc/xprofile ] && . /etc/xprofile
 [ -f "$HOME/.xprofile" ] && . "$HOME/.xprofile"
 EOF
-echo "$sessionCommand" >> ~/.xinitrc
+echo "$sessionCommand")"
+if [[ -f "$HOME/.xinitrc" ]] && [[ "$(< "$HOME/.xinitrc")" != "$newXinitrc" ]]; then
+    xinitrcBackup="$HOME/.xinitrc.$(date +%Y%m%d-%H%M%S).bak"
+    cp -p -- "$HOME/.xinitrc" "$xinitrcBackup" || exit 1
+    echo "Your previous .xinitrc was saved as $xinitrcBackup"
+fi
+echo "$newXinitrc" > ~/.xinitrc
 chmod +x ~/.xinitrc
 }
 
@@ -852,6 +872,7 @@ PY
 }
 
 update_scripts() {
+    update_submodules
     require_tray || exit 1
     local existingPinHash=""
     local pinFile="${i3Path}/.screenpin"
@@ -963,7 +984,8 @@ i38_current_commit() {
 write_i38_version() {
     mkdir -p "${i3Path}"
     if i38Commit="$(i38_current_commit)"; then
-        printf '%s\n' "$i38Commit" > "$i38VersionFile"
+        # The branch and checkout let the update checker compare with the right version.
+        printf '%s\n' "$i38Commit" "$(git -C "$PWD" symbolic-ref --quiet --short HEAD)" "$PWD" > "$i38VersionFile"
     else
         rm -f "$i38VersionFile"
     fi
@@ -991,9 +1013,11 @@ while getopts "${args}" i ; do
         u) update_scripts;;
         x) write_xinitrc; write_xprofile; exit 0;;
         X) write_xprofile; exit 0;;
+        *) exit 1;;
     esac
 done
 
+update_submodules
 require_tray || exit 1
 
 if [[ $defaultConfig -eq 1 ]]; then
@@ -1301,6 +1325,7 @@ if [[ "$screenlockMethod" == "pin" ]]; then
             dialogResult=$?
             if [[ $dialogResult -ne 0 ]]; then
                 screenlockPinHash=""
+                screenlockMethod="none"
                 break
             fi
             if [[ "$screenlockPin" != "$screenlockPinConfirm" ]]; then
@@ -1419,7 +1444,7 @@ font pango:monospace ${i3FontSize}
 for_window [class="Wine"] floating enable
 
 # I38 help - Open comprehensive HTML guide
-bindsym \$mod+Shift+F1 exec $webBrowser ${i3Path}/I38.html
+bindsym \$mod+Shift+F1 exec ${webBrowser:-xdg-open} ${i3Path}/I38.html
 
 # Run dialog
 bindsym \$mod+F2 exec ${i3Path}/scripts/run_dialog.py
@@ -1438,9 +1463,6 @@ $(if command -v xzoom &> /dev/null; then
     echo "bindsym \$mod+Control+z exec --no-startup-id xzoom"
     echo
 fi)
-
-# gtk bar
-bindsym \$mod+Control+Delete exec --no-startup-id sgtk-bar
 
 # Use pactl to adjust volume in PulseAudio.
 # Increase system volume
@@ -1611,15 +1633,15 @@ bindsym Control+Mod1+d exec --no-startup-id python3 ${i3Path}/scripts/shortcut_c
 # Terminal emulator bound to c
 bindsym c exec $terminalExec, mode "default"
 # Text editor bound to e
-bindsym e exec $textEditor, mode "default"
+bindsym e exec $(program_command "$textEditor" "text editor"), mode "default"
 $(if [[ ${#fileBrowser} -gt 3 ]]; then
     echo "# File browser bound to f"
     echo "bindsym f exec $fileBrowser, mode \"default\""
 fi)
 # Email client bound to \$mod+e
-bindsym \$mod+e exec $emailClient, mode "default"
+bindsym \$mod+e exec $(program_command "$emailClient" "email client"), mode "default"
 # Web browser bound to w
-bindsym w exec $webBrowser, mode "default"
+bindsym w exec $(program_command "$webBrowser" "web browser"), mode "default"
 $(if command -v steam &> /dev/null ; then
     echo "# Steam bound to s"
     echo "bindsym s exec --no-startup-id command steam -bigpicture, mode \"default\""
@@ -1629,11 +1651,6 @@ bindsym k kill, mode "default"
 $(if command -v mumble &> /dev/null ; then
     echo "# Mumble bound to m"
     echo "bindsym m exec $(command -v mumble), mode \"default\""
-fi)
-$(if command -v ocrdesktop &> /dev/null ; then
-    echo "# OCR desktop bound to print screen alternative \$mod+r"
-    echo "bindsym Print exec $(command -v ocrdesktop) -b, mode \"default\""
-    echo "bindsym \$mod+r exec $(command -v ocrdesktop) -b, mode \"default\""
 fi)
 $(if command -v pidgin &> /dev/null ; then
     echo "# p bound to pidgin"
@@ -1709,7 +1726,7 @@ if command -v xrdb &> /dev/null; then
 fi
 # Steam game focus handler - focuses games when they open behind Big Picture
 if command -v steam &> /dev/null; then
-    echo "exec --no-startup-id ${i3Path}/scripts/steam_games.py"
+    echo "exec_always --no-startup-id ${i3Path}/scripts/steam_games.py"
 fi
 # i3 watchdog - monitors i3 responsiveness and auto-recovers from freezes
 echo "exec_always --no-startup-id ${i3Path}/scripts/i3_watchdog.sh"
@@ -1769,7 +1786,7 @@ else
 fi)
 
 # First run help documentation
-exec --no-startup-id bash -c 'if [[ -f "${i3Path}/firstrun" ]]; then ${webBrowser} "${i3Path}/I38.html" & sleep 1 && rm "${i3Path}/firstrun"; fi'
+exec --no-startup-id bash -c 'if [[ -f "${i3Path}/firstrun" ]]; then ${webBrowser:-xdg-open} "${i3Path}/I38.html" & sleep 1 && rm "${i3Path}/firstrun"; fi'
 
 # Windows bound to the scratchpad with \$mod+Shift+equal
     include "${i3Path}/scratchpad"

@@ -13,7 +13,6 @@
 set -u
 
 remoteUrl="${I38_UPDATE_REMOTE_URL:-https://git.stormux.org/storm/I38}"
-remoteRef="${I38_UPDATE_REMOTE_REF:-refs/heads/master}"
 initialDelay="${I38_UPDATE_INITIAL_DELAY:-90}"
 checkInterval="${I38_UPDATE_CHECK_INTERVAL:-21600}"
 notifyInterval="${I38_UPDATE_NOTIFY_INTERVAL:-604800}"
@@ -22,6 +21,9 @@ networkTimeout="${I38_UPDATE_NETWORK_TIMEOUT:-20}"
 scriptDir="$(unset CDPATH; cd -- "$(dirname -- "$0")" && pwd)"
 i3Dir="$(dirname -- "$scriptDir")"
 versionFile="${I38_VERSION_FILE:-${i3Dir}/i38-version}"
+# The version file holds the installed commit, its branch, and the checkout it came from.
+{ read -r _; read -r installedBranch; read -r checkoutPath; } 2> /dev/null < "$versionFile"
+remoteRef="${I38_UPDATE_REMOTE_REF:-refs/heads/${installedBranch:-master}}"
 stateDir="${XDG_STATE_HOME:-${HOME}/.local/state}/I38"
 notifyState="${stateDir}/update-check-notified"
 runtimeDir="${XDG_RUNTIME_DIR:-/tmp}"
@@ -51,6 +53,12 @@ read_remote_commit() {
     commit="${output%%[[:space:]]*}"
     valid_commit "$commit" || return 1
     printf '%s\n' "$commit"
+}
+
+# A checkout with commits that are not pushed yet is ahead, not out of date.
+installed_contains() {
+    [[ -n "${checkoutPath:-}" ]] &&
+        git -C "$checkoutPath" merge-base --is-ancestor "$1" "$2" 2> /dev/null
 }
 
 already_notified() {
@@ -122,7 +130,8 @@ while :; do
     remoteCommit="$(read_remote_commit)"
     remoteStatus=$?
 
-    if [[ $remoteStatus -eq 0 && "$remoteCommit" != "$installedCommit" ]]; then
+    if [[ $remoteStatus -eq 0 && "$remoteCommit" != "$installedCommit" ]] &&
+        ! installed_contains "$remoteCommit" "$installedCommit"; then
         if ! already_notified "$remoteCommit"; then
             send_update_notification "$remoteCommit"
             exit 0

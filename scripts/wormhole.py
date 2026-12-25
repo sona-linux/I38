@@ -12,6 +12,7 @@
 
 
 import gi
+import json
 import os
 import subprocess
 import threading
@@ -20,6 +21,25 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib, Pango
 
 DEFAULT_DOWNLOAD_DIR = os.path.expanduser("~/Downloads")
+SETTINGS_PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                             "stormux", "I38", "wormhole.json")
+
+
+def load_download_dir():
+    """Return the saved download folder, or the default."""
+    try:
+        with open(SETTINGS_PATH, encoding="utf-8") as settingsFile:
+            savedDir = json.load(settingsFile)["downloadDir"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return DEFAULT_DOWNLOAD_DIR
+    return savedDir if isinstance(savedDir, str) and savedDir else DEFAULT_DOWNLOAD_DIR
+
+
+def save_download_dir(downloadDir):
+    os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
+    with open(SETTINGS_PATH, "w", encoding="utf-8") as settingsFile:
+        json.dump({"downloadDir": downloadDir}, settingsFile)
+        settingsFile.write("\n")
 
 class WormholeGUI(Gtk.Window):
     def __init__(self):
@@ -27,7 +47,7 @@ class WormholeGUI(Gtk.Window):
         self.set_border_width(10)
         self.set_default_size(500, 400)
 
-        self.download_dir = DEFAULT_DOWNLOAD_DIR
+        self.download_dir = load_download_dir()
         self.notebook = Gtk.Notebook()
         self.add(self.notebook)
 
@@ -62,6 +82,7 @@ class WormholeGUI(Gtk.Window):
         
         self.code_display = Gtk.Entry()
         self.code_display.set_editable(False)
+        self.code_display.get_accessible().set_name("Wormhole code")
         code_box.pack_start(self.code_display, False, False, 0)
 
         # Add a frame for progress output
@@ -120,6 +141,7 @@ class WormholeGUI(Gtk.Window):
         # Add an entry to show the current path
         self.dir_entry = Gtk.Entry()
         self.dir_entry.set_text(self.download_dir)
+        description.set_mnemonic_widget(self.dir_entry)
         dir_box.pack_start(self.dir_entry, True, True, 0)
         
         # Add a browse button
@@ -206,6 +228,11 @@ class WormholeGUI(Gtk.Window):
                 
         # Update the directory
         self.download_dir = new_dir
+        try:
+            save_download_dir(new_dir)
+        except OSError as e:
+            self.show_error(f"Could not save the settings: {e}")
+            return
         
         # Show confirmation
         self.show_info("Settings saved successfully.")
@@ -242,14 +269,19 @@ class WormholeGUI(Gtk.Window):
         self.current_process = None
 
         def send():
-            self.current_process = subprocess.Popen(
-                ["wormhole", "send", path],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                text=True
-            )
-            for line in self.current_process.stdout:
+            try:
+                process = self.current_process = subprocess.Popen(
+                    ["wormhole", "send", path],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL,
+                    text=True
+                )
+            except OSError as e:
+                GLib.idle_add(self.code_display.set_text, "Could not send.")
+                GLib.idle_add(self.update_progress, f"Error: {e}\n")
+                return
+            for line in process.stdout:
                 print("SEND OUTPUT:", line.strip())  # Debug info
                 
                 # Update the progress display
@@ -258,11 +290,11 @@ class WormholeGUI(Gtk.Window):
                 if "Wormhole code is:" in line:
                     code = line.strip().split(":", 1)[-1].strip()
                     GLib.idle_add(self.code_display.set_text, code)
-            self.current_process.stdout.close()
-            self.current_process.wait()
+            process.stdout.close()
+            process.wait()
             
             # Clear the current_process when done
-            GLib.idle_add(self.clear_current_process)
+            GLib.idle_add(self.clear_current_process, process)
 
         threading.Thread(target=send, daemon=True).start()
 
@@ -290,7 +322,9 @@ class WormholeGUI(Gtk.Window):
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(10)
-        box.add(Gtk.Label(label="Enter the wormhole code:"))
+        code_label = Gtk.Label(label="Enter the wormhole code:")
+        code_label.set_mnemonic_widget(entry)
+        box.add(code_label)
         box.add(entry)
         box.show_all()
 
@@ -311,21 +345,17 @@ class WormholeGUI(Gtk.Window):
         self.current_process = None
 
         def receive():
-            # Save current directory
-            original_dir = os.getcwd()
-            
+            process = None
             try:
                 # Create download directory if it doesn't exist
                 os.makedirs(self.download_dir, exist_ok=True)
                 
-                # Change to download directory before starting the process
-                os.chdir(self.download_dir)
-                
-                self.update_progress(f"Downloading to: {self.download_dir}\n")
+                GLib.idle_add(self.update_progress, f"Downloading to: {self.download_dir}\n")
                 
                 # Start the wormhole receive process
-                self.current_process = subprocess.Popen(
+                process = self.current_process = subprocess.Popen(
                     ["wormhole", "receive", "--accept-file"],
+                    cwd=self.download_dir,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -333,42 +363,34 @@ class WormholeGUI(Gtk.Window):
                 )
                 
                 # Send the code to the process
-                self.current_process.stdin.write(code + "\n")
-                self.current_process.stdin.flush()
-                self.current_process.stdin.close()
+                process.stdin.write(code + "\n")
+                process.stdin.flush()
+                process.stdin.close()
 
-                for line in self.current_process.stdout:
+                for line in process.stdout:
                     print("RECEIVE OUTPUT:", line.strip())  # Debug info
                     
                     # Update the progress display
                     GLib.idle_add(self.update_progress, line)
                     
-                    # Handle questions about accepting the file
-                    if "ok? (y/N):" in line:
-                        # Auto-accept the file
-                        self.current_process.stdin = open("/dev/stdin", "w")
-                        self.current_process.stdin.write("y\n")
-                        self.current_process.stdin.flush()
-                        self.current_process.stdin.close()
-                    
                     if "Received file" in line or "File received" in line:
                         GLib.idle_add(self.code_display.set_text, "File received.")
                 
-                self.current_process.stdout.close()
-                self.current_process.wait()
+                process.stdout.close()
+                process.wait()
                 
                 # Add final status message
-                GLib.idle_add(self.update_progress, f"\nFile saved to: {self.download_dir}\n")
+                if process.returncode == 0:
+                    GLib.idle_add(self.update_progress, f"\nFile saved to: {self.download_dir}\n")
+                else:
+                    GLib.idle_add(self.update_progress, "\nThe file was not received.\n")
             
             except Exception as e:
                 GLib.idle_add(self.update_progress, f"Error: {e}\n")
             
             finally:
-                # Change back to original directory
-                os.chdir(original_dir)
-                
                 # Clear the current_process when done
-                GLib.idle_add(self.clear_current_process)
+                GLib.idle_add(self.clear_current_process, process)
 
         threading.Thread(target=receive, daemon=True).start()
 
@@ -429,9 +451,10 @@ class WormholeGUI(Gtk.Window):
         dialog.run()
         dialog.destroy()
         
-    def clear_current_process(self):
-        """Clear the current process reference"""
-        self.current_process = None
+    def clear_current_process(self, process=None):
+        """Forget the current transfer. A finished one must not clear a newer one."""
+        if process is None or process is self.current_process:
+            self.current_process = None
         return False  # Required for GLib.idle_add
 
 def main():

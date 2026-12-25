@@ -119,6 +119,7 @@ fi
 
 # Run yad to display the dialog
 url=$(yad --list \
+    --no-markup \
     --title="I38 - Bookmarks" \
     --text="Select a bookmark to open" \
     --column="Title" \
@@ -130,7 +131,7 @@ url=$(yad --list \
     --hide-column=2 \
     --search-column=1 \
     --skip-taskbar \
-    "${bookmarks[@]}")
+    -- "${bookmarks[@]}")
 yadCode="$?"
 url="${url%|*}"
 url="${url##*|}"

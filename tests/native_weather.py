@@ -139,11 +139,27 @@ class WeatherTests(unittest.TestCase):
         self.wait_window('I38 Weather Monitor')
         self.assertEqual(self.setting('city'), 'Detected, State')
 
+    def open_and_close(self):
+        process = subprocess.Popen([str(scriptPath)], env=self.environment, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+        self.wait_window('I38 Weather Monitor')
+        self.key('Escape')
+        process.wait(timeout=5)
+
+    def test_summary_contacts_nothing_until_weather_is_opened(self):
+        self.assertEqual(self.summary(), 'Weather location not set.')
+        self.assertFalse((self.home / 'calls').exists())
+        self.assertFalse(self.config.exists())
+        self.open_and_close()
+        self.assertEqual(self.summary(), '50 degrees and clear sky in Detected, State')
+
     def test_offline_detection_saves_nothing_and_retries(self):
         (self.home / 'offline').touch()
+        self.open_and_close()
         self.assertEqual(self.summary(), 'Weather location not set.')
         self.assertFalse(self.config.exists())
         (self.home / 'offline').unlink()
+        self.open_and_close()
         self.assertEqual(self.summary(), '50 degrees and clear sky in Detected, State')
 
 

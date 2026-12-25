@@ -21,9 +21,15 @@ import argparse
 import os
 import subprocess
 import tempfile
-from PIL import Image
-import pytesseract
-import pyperclip
+try:
+    from PIL import Image
+    import pytesseract
+    import pyperclip
+except ImportError as error:
+    if __name__ == "__main__":
+        packageName = {"PIL": "pillow"}.get(error.name, error.name)
+        subprocess.run(["spd-say", "-Cw", f"OCR needs the Python package {packageName}, which is not installed."])
+    raise
 
 def capture_screen(wholeScreen=False):
     """Capture the focused window, or the whole screen when requested."""
@@ -73,7 +79,7 @@ def speak_text(text):
     
     # Use speech-dispatcher to speak the text
     if cleaned_text:
-        subprocess.run(["spd-say", "-Cw", cleaned_text])
+        subprocess.run(["spd-say", "-Cw", "--", cleaned_text])
     else:
         subprocess.run(["spd-say", "-Cw", "No text detected"])
 

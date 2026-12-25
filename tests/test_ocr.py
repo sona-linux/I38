@@ -97,7 +97,7 @@ class OcrTests(unittest.TestCase):
         copy.assert_called_once_with('Open settings\nCheck messages')
         self.assertEqual(run.call_args_list, [
             mock.call(['spd-say', '-Cw', 'performing OCR']),
-            mock.call(['spd-say', '-Cw', 'Open settings Check messages']),
+            mock.call(['spd-say', '-Cw', '--', 'Open settings Check messages']),
         ])
 
     @unittest.skipUnless(os.environ.get('I38_NATIVE_OCR_TEST') == '1',
