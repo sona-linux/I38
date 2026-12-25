@@ -11,9 +11,6 @@
 # You should have received a copy of the GNU General Public License along with I38. If not, see <https://www.gnu.org/licenses/>.
 
 # Configuration settings
-defaultCity="Raleigh, NC"
-defaultLat="35.78"
-defaultLon="-78.64"
 tempUnit="F"
 updateInterval=30
 
@@ -26,7 +23,9 @@ summaryMode=0
 [[ "${1:-}" == "--summary" ]] && summaryMode=1
 
 # Initialize variables
-cityName="Detecting..."
+# cityName is empty until a location is detected or chosen in settings.
+cityName=""
+matchedPlace=""
 latitude=0.0
 longitude=0.0
 currentTemp="--"
@@ -89,7 +88,8 @@ if [ -f "$configFile" ]; then
     # Convert lastWeatherUpdate string to integer if it exists
     [[ -n "$lastWeatherUpdate" ]] && weatherLastUpdate=$lastWeatherUpdate || weatherLastUpdate=0
     
-    if [[ -n "$city" ]]; then
+    # Older versions could save the placeholder shown while detecting.
+    if [[ -n "$city" && "$city" != "Detecting..." ]]; then
         cityName="$city"
     fi
     
@@ -223,10 +223,27 @@ in_array() {
     return 1  # False, not found
 }
 
+# Forget readings that belong to another location or temperature unit.
+reset_readings() {
+    local i
+    currentTemp="--"
+    currentHumidity="--"
+    currentWindSpeedMph="--"
+    currentConditions="Unknown"
+    for i in 0 1 2; do
+        forecastFormattedDates[i]="--"
+        forecastMinTemps[i]="--"
+        forecastMaxTemps[i]="--"
+        forecastConditions[i]="Unknown"
+    done
+    weatherLastUpdate=0
+    severeWeatherAlerted=0
+}
+
 # Function to detect location
 get_location() {
     # Only try location detection if we don't already have a city name
-    if [[ "$cityName" == "Detecting..." ]]; then
+    if [[ -z "$cityName" ]]; then
         echo "Attempting to detect location via ipinfo.io..."
         
         # Try to fetch location data
@@ -247,17 +264,14 @@ get_location() {
             latitude=$(echo "$loc" | cut -d',' -f1)
             longitude=$(echo "$loc" | cut -d',' -f2)
             save_config
-        else
-            cityName="$defaultCity"
-            latitude="$defaultLat"
-            longitude="$defaultLon"
-            save_config
         fi
+        # On failure nothing is saved, so detection is tried again next time.
     fi
 }
 
 # Function to fetch weather data
 fetch_weather_data() {
+    [[ -z "$cityName" ]] && return
     local now
     local elapsedMinutes
     now=$(date +%s)
@@ -342,30 +356,28 @@ fetch_weather_data() {
     fi
 }
 
-# Function to change location (for settings)
+# Look up a location typed in settings. Nothing changes when it is not found.
 change_location() {
     local newLocation="$1"
-    
-    if [[ -n "$newLocation" && "$newLocation" != "$cityName" ]]; then
-        # Try to parse the location using curl to a geocoding service
-        local result
-        result=$(curl -s --connect-timeout 10 "https://nominatim.openstreetmap.org/search?q=$newLocation&format=json" 2>/dev/null)
-        
-        if [[ -n "$result" ]] && echo "$result" | jq -e '.[0]' &> /dev/null; then
-            cityName="$newLocation"
-            latitude=$(echo "$result" | jq -r '.[0].lat // "0.0"')
-            longitude=$(echo "$result" | jq -r '.[0].lon // "0.0"')
-            
-            # Force weather update
-            weatherLastUpdate=0
-            save_config
-            return 0
-        else
-            yad --title "Location Error" --text="Could not find location: $newLocation" --button=gtk-ok
-            return 1
-        fi
+    local result
+
+    result=$(curl -s --connect-timeout 10 --max-time 20 -G --data-urlencode "q=$newLocation" \
+        --data "format=json" --data "limit=1" "https://nominatim.openstreetmap.org/search" 2>/dev/null)
+    if ! echo "$result" | jq -e 'type == "array"' &> /dev/null; then
+        yad --title "Location Error" --button="OK:0" \
+            --text="Could not look up the location. Check your network connection and try again."
+        return 1
     fi
-    return 1
+    if ! echo "$result" | jq -e '.[0].lat and .[0].lon' &> /dev/null; then
+        yad --title "Location Error" --no-markup --button="OK:0" --text="Could not find location: $newLocation"
+        return 1
+    fi
+    cityName="$newLocation"
+    matchedPlace=$(echo "$result" | jq -r '.[0].display_name // ""')
+    latitude=$(echo "$result" | jq -r '.[0].lat')
+    longitude=$(echo "$result" | jq -r '.[0].lon')
+    reset_readings
+    save_config
 }
 
 # Display weather information in a text-info dialog
@@ -373,8 +385,13 @@ display_weather() {
     local lastUpdateText="Never updated"
     [[ "$weatherLastUpdate" -gt 0 ]] && lastUpdateText="Last updated: $(time_diff "$weatherLastUpdate")"
     
+    local heading="Weather for $cityName"
+    # Shown after a change, because a name such as Springfield can match the wrong place.
+    [[ -n "$matchedPlace" ]] && heading+=$'\n'"Location found: $matchedPlace"
+    [[ -z "$cityName" ]] && heading="Your location is not set and could not be detected. Choose Settings to enter it."
+
     # Create the weather information text with proper line breaks
-    weatherInfoText="Weather for $cityName
+    weatherInfoText="$heading
 $lastUpdateText
 
 Current Conditions
@@ -417,41 +434,58 @@ End of text. Press Control+Home to return to the beginning."
 # Function to display settings dialog
 display_settings() {
     local ret
-    local unitChoices="^F!C"
-    [[ "$tempUnit" == "C" ]] && unitChoices="F!^C"
-    ret=$(yad --pname=I38WeatherSettings \
-        --title="I38 Weather Settings" \
-        --form \
-        --width=400 \
-        --center \
-        --field="Location:":TEXT "$cityName" \
-        --field="Current Coordinates:":LBL "Lat: $latitude, Lon: $longitude" \
-        --field="Temperature Unit:":CB "$unitChoices" \
-        --field="Update Interval (minutes):":NUM "$updateInterval!5..120!5" \
-        --button="Cancel:1" \
-        --button="Save:0")
-    
-    local saveResult=$?
-    
-    if [[ $saveResult -eq 0 && -n "$ret" ]]; then
-        local newLocation
-        local newUnit
-        local newInterval
-        newLocation=$(echo "$ret" | cut -d"|" -f1)
-        newUnit=$(echo "$ret" | cut -d"|" -f3)
-        newInterval=$(echo "$ret" | cut -d"|" -f4)
-        
-        # Apply any changes
-        [[ -n "$newLocation" && "$newLocation" != "$cityName" ]] && change_location "$newLocation"
-        [[ -n "$newUnit" && "$newUnit" != "$tempUnit" ]] && tempUnit="$newUnit" && weatherLastUpdate=0 && save_config
-        [[ -n "$newInterval" && "$newInterval" != "$updateInterval" ]] && updateInterval="$newInterval" && save_config
-    fi
+    local newLocation="$cityName"
+    local newUnit
+    local newInterval
+    local unitChoices
+
+    while : ; do
+        unitChoices="^F!C"
+        [[ "$tempUnit" == "C" ]] && unitChoices="F!^C"
+        ret=$(yad --pname=I38WeatherSettings \
+            --title="I38 Weather Settings" \
+            --form \
+            --separator=$'\n' \
+            --width=400 \
+            --center \
+            --field="Location (leave blank to detect it):":TEXT "$newLocation" \
+            --field="Temperature Unit:":CB "$unitChoices" \
+            --field="Update Interval (minutes):":NUM "$updateInterval!5..120!5" \
+            --button="Cancel:1" \
+            --button="Save:0") || return
+
+        { read -r newLocation; read -r newUnit; read -r newInterval; } <<< "$ret"
+
+        # The unit and interval are kept even if the location is not found.
+        if [[ "$newUnit" =~ ^[CF]$ && "$newUnit" != "$tempUnit" ]]; then
+            tempUnit="$newUnit"
+            reset_readings
+        fi
+        newInterval="${newInterval%%[.,]*}"
+        [[ "$newInterval" =~ ^[1-9][0-9]*$ ]] && updateInterval="$newInterval"
+        save_config
+
+        if [[ -z "$newLocation" ]]; then
+            cityName=""
+            matchedPlace=""
+            reset_readings
+            save_config
+            return
+        fi
+        # After an error, go back to the form with the typed location still there.
+        [[ "$newLocation" == "$cityName" ]] && return
+        change_location "$newLocation" && return
+    done
 }
 
 print_summary() {
     # Cached readings older than this are too old to show as current.
     local maxAgeSeconds=$(( updateInterval * 3 * 60 ))
     local now
+    if [[ -z "$cityName" ]]; then
+        echo "Weather location not set."
+        return
+    fi
     now=$(date +%s)
     if [[ "$currentTemp" == "--" || $weatherLastUpdate -eq 0 || $(( now - weatherLastUpdate )) -gt $maxAgeSeconds ]]; then
         echo "Could not get weather information."
