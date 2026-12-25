@@ -773,8 +773,7 @@ entries.extend([
     entry('Notes', script('notes.py'), key='n'),
     entry('Sound manager', 'python3 ' + script('sound_manager.py'), key='v'),
     entry('Password manager', script('passmanager.py'), key='m'),
-    entry('Battery status', script('battery_status.sh'), key=modKey + '+b'),
-    entry('Detailed battery information', script('battery_status.sh', '--detailed'), key='Shift+b'),
+    entry('Battery status', script('battery_status.sh', '--detailed'), key='Shift+b', status=script('battery_status.sh', '--summary')),
 ])
 if lockCommand:
     entries.append(entry('Lock screen', shlex.quote(lockCommand), key='Control+' + modKey + '+l', tab='Power'))

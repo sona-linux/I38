@@ -11,10 +11,11 @@
 # You should have received a copy of the GNU General Public License along with I38. If not, see <https://www.gnu.org/licenses/>.
 
 # Battery status reporting.
-# Simple mode (default, Panel Mode mod+b): speaks a concise status as a quick
-# announcement. Detailed mode (-d/--detailed, Panel Mode Shift+b): shows
+# Simple mode (default, Ratpoison Mode Alt+b): speaks a concise status as a
+# quick announcement. Detailed mode (-d/--detailed, Shift+b in the panel): shows
 # the full report in a screen reader accessible yad text-info dialog so it can
-# be reviewed with the arrow keys.
+# be reviewed with the arrow keys. Summary mode (--summary): prints one line for
+# the panel entry's label.
 
 # Parse command line arguments
 detailedMode=0
@@ -119,6 +120,74 @@ get_battery_simple() {
     fi
 }
 
+# Succeeds when a mains or USB power supply is connected.
+on_ac_power() {
+    local supplyPath
+    for supplyPath in /sys/class/power_supply/*; do
+        case "$(read_attribute "${supplyPath}/type")" in
+            Mains|USB*) [[ "$(read_attribute "${supplyPath}/online")" == [1-9]* ]] && return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# Succeeds when a mains adapter is present but nothing is supplying power.
+ac_disconnected() {
+    on_ac_power && return 1
+    grep -qsx Mains /sys/class/power_supply/*/type
+}
+
+# One line for the panel, such as "Battery 50% discharging". Batteries in
+# wireless mice, headsets and the like are left out.
+get_battery_summary() {
+    local batteryPath
+    local capacity
+    local status
+    local state
+    local index
+    local summary=""
+    local names=()
+    local states=()
+
+    for batteryPath in /sys/class/power_supply/*; do
+        [[ "$(read_attribute "${batteryPath}/type")" == "Battery" ]] || continue
+        [[ "$(read_attribute "${batteryPath}/scope")" == "Device" ]] && continue
+        [[ "$(read_attribute "${batteryPath}/present")" == "0" ]] && continue
+        capacity="$(read_attribute "${batteryPath}/capacity")"
+        status="$(read_attribute "${batteryPath}/status")"
+        state="${capacity:+${capacity}%}"
+        case "$status" in
+            Full) state="full"; on_ac_power && state="full on AC power" ;;
+            Charging|Discharging) state="${state:+$state }${status,,}" ;;
+            "Not charging") state="${state:+$state }not charging"; on_ac_power && state="${state} on AC power" ;;
+            *) on_ac_power && state="${state:+$state }on AC power" ;;
+        esac
+        names+=("${batteryPath##*/}")
+        states+=("${state:-status unknown}")
+    done
+
+    if [[ ${#states[@]} -eq 0 ]]; then
+        # Unplugged and still running means there is a battery we cannot see.
+        if ac_disconnected; then
+            echo "No battery information available."
+        else
+            echo "On AC power"
+        fi
+    elif [[ ${#states[@]} -eq 1 ]]; then
+        echo "Battery ${states[0]}"
+    else
+        for index in "${!states[@]}"; do
+            summary="${summary:+$summary, }${names[index]/#BAT/Battery }: ${states[index]}"
+        done
+        echo "$summary"
+    fi
+}
+
+if [[ "$1" == "--summary" ]]; then
+    get_battery_summary
+    exit 0
+fi
+
 if [[ $detailedMode -eq 1 ]]; then
     # Detailed mode: show the full report in a reviewable yad text-info dialog.
     batteryInfoText=""
@@ -157,7 +226,7 @@ if [[ $detailedMode -eq 1 ]]; then
     fi
 
     if [[ $batteryCount -eq 0 ]]; then
-        batteryInfoText="No battery information available."
+        batteryInfoText="$(get_battery_summary)"
     fi
 
     displayText="Battery Information (Detailed)
@@ -191,7 +260,7 @@ else
 fi
 
 if [[ -z "$announcement" ]]; then
-    announcement="No battery information available."
+    announcement="$(get_battery_summary)"
 fi
 
 spd-say -P important -Cw "$announcement"
