@@ -53,7 +53,7 @@ Optional features use these packages when installed:
 - speech-dispatcher: Provides `spd-say` for I38's spoken announcements, such as USB alerts, OCR, and configuration reloads.
 - udiskie: For automatically mounting removable storage.
 - x11bell: Bell support if you do not have a PC speaker. Available from https://github.com/jovanlanik/x11bell
-- xbacklight: For screen brightness adjustment.
+- xrandr and xprop: For screen brightness and the screen curtain.
 - xclip: For clipboard support.
 - xorg-setxkbmap: For multiple keyboard layouts.
 - xprintidle: For screen lock autolock.

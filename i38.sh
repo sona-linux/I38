@@ -724,15 +724,18 @@ scriptsPath = Path(sys.argv[1])
 modKey = {'Mod1': 'Alt', 'Mod4': 'Super'}[sys.argv[2]]
 lockCommand = sys.argv[3]
 sys.path.insert(0, str(scriptsPath / 'i38-tray'))
-from i38_tray.entries import command_found, entriesPath, legacyEntriesPath, parse_key, read_entry_tables
+from i38_tray.entries import command_found, entriesPath, entry_from_table, legacyEntriesPath, parse_key, read_entry_tables
 from gi.repository import GLib
 
 def script(name, *arguments):
     return ' '.join([shlex.quote(str(scriptsPath / name))] + list(arguments))
 
-def entry(label, command, key='', tab='', confirm='', status=''):
+def entry(label, command='', key='', tab='', confirm='', status='', menu=()):
     fields = {'label': label, 'key': key, 'tab': tab, 'command': command, 'confirm': confirm, 'status': status}
-    return {name: value for name, value in fields.items() if value}
+    fields = {name: value for name, value in fields.items() if value}
+    if menu:
+        fields['menu'] = menu
+    return fields
 
 entries = [
     entry('Panel help', script('i38-help-panel.sh'), key='F1'),
@@ -740,6 +743,10 @@ entries = [
     entry('Magic Wormhole', script('wormhole.py'), key='Shift+w'),
     entry('System information', script('sysinfo.sh'), key='s'),
 ]
+if shutil.which('xrandr'):
+    levels = [('Screen curtain', '0')] + [(level + ' percent', level) for level in ('25', '50', '75', '100')]
+    entries.append(entry('Screen brightness and curtain', key='Shift+s', status=script('screen_controller.sh', 'status'),
+                         menu=[(label, script('screen_controller.sh', 'set', level)) for label, level in levels]))
 if shutil.which('remind'):
     entries.append(entry('Reminders', script('reminder.sh'), key='r'))
 entries.extend([
@@ -786,8 +793,11 @@ except ValueError as error:
 customKeys = set()
 customNames = set()
 for table in customTables:
-    command = table.get('command')
-    if not isinstance(command, str) or not command_found(command):
+    try:
+        custom = entry_from_table(table)
+    except ValueError:
+        continue
+    if not any(command_found(command) for command in [custom.command] + [choice[1] for choice in custom.menu]):
         continue
     if isinstance(table.get('key'), str) and table['key'].strip():
         try:
@@ -808,8 +818,11 @@ for fields in entries:
         continue
     # A JSON string is also a valid TOML basic string.
     lines.append('[[entry]]')
-    lines.extend('{} = {}'.format(name, json.dumps(value, ensure_ascii=False)) for name, value in fields.items())
+    lines.extend('{} = {}'.format(name, json.dumps(value, ensure_ascii=False)) for name, value in fields.items() if name != 'menu')
     lines.append('')
+    for label, command in fields.get('menu', ()):
+        lines.extend(['[[entry.menu]]', 'label = ' + json.dumps(label, ensure_ascii=False),
+                      'command = ' + json.dumps(command, ensure_ascii=False), ''])
 content = content.rstrip() + '\n\n' + startMarker + '\n' + '\n'.join(lines) + endMarker + '\n'
 entriesPath.parent.mkdir(parents=True, exist_ok=True)
 GLib.file_set_contents(str(entriesPath), content.encode('utf-8'))
@@ -1608,10 +1621,6 @@ fi)
 $(if [[ ${#ircClient} -gt 3 ]]; then
     echo "# IRC client bound to i"
     echo "bindsym i exec $ircClient, mode \"default\""
-fi)
-$(if command -v xrandr &> /dev/null ; then
-    echo "# alt+s bound to brightness control"
-    echo "bindsym \$mod+s exec --no-startup-id ${i3Path}/scripts/screen_controller.sh, mode \"default\""
 fi)
 
 #Keyboard based volume Controls with pulseaudio
