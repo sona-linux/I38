@@ -20,6 +20,10 @@ FAKE_CURL = '''#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$HOME/calls"
 [[ -e "$HOME/offline" ]] && exit 6
 for argument; do [[ "$argument" == http*" "* ]] && exit 3; done
+if [[ "$*" == *open-meteo* && "$I38_TEST_HOLD_FORECAST" == 1 ]]; then
+    touch "$HOME/forecast-started"
+    until [[ -e "$HOME/forecast-release" ]]; do sleep 0.02; done
+fi
 case "$*" in
     *Nowhere*) echo '[]' ;;
     *nominatim*) echo '[{"lat":"40.71","lon":"-74.00","display_name":"New York, United States"}]' ;;
@@ -110,6 +114,29 @@ class WeatherTests(unittest.TestCase):
         self.assertEqual((self.setting('city'), self.setting('latitude'), self.setting('longitude')),
                          ('New York, NY', '40.71', '-74.00'))
         self.assertEqual(self.summary(), '50 degrees and clear sky in New York, NY')
+
+    def test_background_forecast_cannot_replace_new_settings(self):
+        self.configure()
+        environment = dict(self.environment, I38_TEST_HOLD_FORECAST='1')
+        summary = subprocess.Popen([str(scriptPath), '--summary'], env=environment,
+                                   stdout=subprocess.PIPE, text=True)
+        try:
+            deadline = time.monotonic() + 5
+            while not (self.home / 'forecast-started').exists():
+                self.assertLess(time.monotonic(), deadline, 'Forecast request did not start')
+                time.sleep(0.02)
+            self.open_settings()
+            self.type_location('New York, NY')
+            self.key('Tab', 'Down', 'Tab', 'Up', 'Tab', 'Tab', 'Return')
+            self.wait_window('I38 Weather Monitor')
+        finally:
+            (self.home / 'forecast-release').touch()
+            output, _ = summary.communicate(timeout=5)
+
+        self.assertEqual(summary.returncode, 0)
+        self.assertEqual((self.setting('city'), self.setting('tempUnit'), self.setting('updateInterval')),
+                         ('New York, NY', 'C', '35'))
+        self.assertEqual(output.strip(), '10 degrees and clear sky in New York, NY')
 
     def test_unknown_location_returns_to_settings_and_keeps_the_old_one(self):
         self.configure()

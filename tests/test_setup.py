@@ -49,7 +49,8 @@ class SetupTests(unittest.TestCase):
                         (cls.programs / name).symlink_to(os.path.join(folder, name))
         for name, text in (('mate-terminal', '#!/bin/sh\n'), ('dialog', FAKE_DIALOG),
                            ('python3', '#!/bin/sh\nexec {} "$@"\n'.format(shlex.quote(sys.executable))),
-                           ('git', '#!/bin/sh\necho "$*" >> "$HOME/git-calls"\n')):
+                           ('git', '#!/bin/sh\necho "$*" >> "$HOME/git-calls"\n'
+                                   'case "$1" in submodule) test ! -e "$HOME/submodule-failure" ;; esac\n')):
             (cls.programs / name).write_text(text)
             (cls.programs / name).chmod(0o755)
 
@@ -74,6 +75,7 @@ class SetupTests(unittest.TestCase):
         for name in ('text editor', 'email client', 'web browser'):
             self.assertIn('"No {} is set up.'.format(name), config)
         self.assertIn('exec xdg-open {}/I38.html'.format(self.i3), config)
+        self.assertIn('bindsym --release Control+Mod1+Tab ', config)
         for name in ('sgtk-bar', 'ocrdesktop'):
             self.assertNotIn(name, config)
         check = subprocess.run(['i3', '-C', '-c', str(self.i3 / 'config')], stdout=subprocess.PIPE,
@@ -105,6 +107,21 @@ class SetupTests(unittest.TestCase):
         self.assertNotIn('mode "screenlock"', (self.i3 / 'config').read_text())
         self.assertNotIn('Lock screen', (self.home / '.config/i38-tray/entries.toml').read_text())
         self.assertFalse((self.i3 / '.screenpin').exists())
+
+    def test_failed_submodule_update_leaves_existing_install_intact(self):
+        self.i3.mkdir(parents=True)
+        (self.i3 / 'i38-version').write_text('previous-version\n')
+        (self.i3 / 'config').write_text('# Previous configuration\n')
+        (self.home / 'submodule-failure').touch()
+
+        for mode in ('-u', '-d'):
+            with self.subTest(mode=mode):
+                result = self.run_setup(mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('Could not update submodules', result.stdout)
+                self.assertEqual((self.i3 / 'i38-version').read_text(), 'previous-version\n')
+                self.assertEqual((self.i3 / 'config').read_text(), '# Previous configuration\n')
+                self.assertFalse((self.i3 / 'scripts').exists())
 
 
 if __name__ == '__main__':

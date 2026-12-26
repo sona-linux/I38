@@ -83,7 +83,7 @@ mark_past_seen() {
 }
 
 announce_missed() {
-    local now="" minutes="" text="" due="" midnight=""
+    local now="" minutes="" text="" midnight="" today=""
     # Without a record from an earlier run there is no way to tell what was missed.
     if [[ ! -e "$seenFile" ]]; then
         mkdir -p "${seenFile%/*}"
@@ -92,16 +92,49 @@ announce_missed() {
         return
     fi
     now="$(minutes_now)"
-    midnight="$(date -d "$(date '+%F') 00:00" '+%s')"
-    while read -r minutes text; do
-        [[ $minutes -lt $now ]] || continue
-        due=$((midnight + minutes * 60))
-        # The time is checked as well, because custom reminders can word each alert differently.
-        awk -v today="$(date '+%F')" -v id="$(notification_id "$text")" -v due="$due" '
-            $1 == today && ($3 == id || ($2 >= due - 60 && $2 <= due + 120)) { found = 1 }
-            END { exit !found }' "$seenFile" && continue
+    today="$(date '+%F')"
+    midnight="$(date -d "$today 00:00" '+%s')"
+    while IFS= read -r text; do
         announce "$text" "Missed reminder: " &
-    done < <(today_timed)
+    done < <(
+        while read -r minutes text; do
+            printf '%s %s %s\n' "$minutes" "$(notification_id "$text")" "$text"
+        done < <(today_timed) | awk -v today="$today" -v midnight="$midnight" -v now="$now" '
+            FILENAME == ARGV[1] {
+                if ($1 == today) {
+                    seen[$3] = 1
+                    deliveryTime[++deliveries] = $2
+                    deliveryId[deliveries] = $3
+                }
+                next
+            }
+            {
+                due[++reminders] = $1
+                id[reminders] = $2
+                scheduled[$2] = 1
+                sub(/^[^ ]+ +[^ ]+ +/, "")
+                text[reminders] = $0
+            }
+            END {
+                # Custom messages can render differently when delivered. Use the
+                # time only for an unmatched delivery with one possible reminder.
+                for (delivery = 1; delivery <= deliveries; delivery++) {
+                    if (deliveryId[delivery] in scheduled) continue
+                    possible = 0
+                    for (i = 1; i <= reminders; i++) {
+                        deadline = midnight + due[i] * 60
+                        if (deliveryTime[delivery] >= deadline - 60 && deliveryTime[delivery] <= deadline + 120) {
+                            possible++
+                            matchIndex = i
+                        }
+                    }
+                    if (possible == 1) seen[id[matchIndex]] = 1
+                }
+                for (i = 1; i <= reminders; i++) {
+                    if (due[i] < now && !(id[i] in seen)) print text[i]
+                }
+            }' "$seenFile" -
+    )
     wait
 }
 

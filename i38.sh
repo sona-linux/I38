@@ -28,6 +28,7 @@ update_submodules() {
     if [[ -f .gitmodules && -e .git ]] && command -v git &> /dev/null ; then
         if ! git submodule --quiet update --init --recursive ; then
             echo "Could not update submodules. Check your network connection and try again." >&2
+            return 1
         fi
     fi
 }
@@ -872,7 +873,7 @@ PY
 }
 
 update_scripts() {
-    update_submodules
+    update_submodules || exit 1
     require_tray || exit 1
     local existingPinHash=""
     local pinFile="${i3Path}/.screenpin"
@@ -1017,7 +1018,7 @@ while getopts "${args}" i ; do
     esac
 done
 
-update_submodules
+update_submodules || exit 1
 require_tray || exit 1
 
 if [[ $defaultConfig -eq 1 ]]; then
@@ -1616,8 +1617,8 @@ fi
 
 # Open the panel
 cat << EOF >> "${i3Path}/config"
-# Open or close the panel. gdbus is much faster than starting Python; fall back when it is missing.
-bindsym Control+Mod1+Tab exec --no-startup-id sh -c 'gdbus call --session --dest org.stormux.I38Tray --object-path /org/stormux/I38Tray --method org.gtk.Actions.Activate toggle "[]" "{}" > /dev/null 2>&1 || exec python3 "\$1" --toggle' sh "${i3Path}/scripts/i38-tray/i38-tray.py"
+# Toggle after i3 releases its keyboard grab so GTK can tell whether the panel has focus.
+bindsym --release Control+Mod1+Tab exec --no-startup-id sh -c 'gdbus call --session --dest org.stormux.I38Tray --object-path /org/stormux/I38Tray --method org.gtk.Actions.Activate toggle "[]" "{}" > /dev/null 2>&1 || exec python3 "\$1" --toggle' sh "${i3Path}/scripts/i38-tray/i38-tray.py"
 EOF
 
 # Create ratpoison mode if requested.

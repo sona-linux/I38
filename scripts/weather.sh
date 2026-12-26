@@ -16,6 +16,7 @@ updateInterval=30
 
 configDir="${XDG_CONFIG_HOME:-$HOME/.config}/stormux/I38"
 configFile="$configDir/weather.conf"
+configSnapshot=""
 mkdir -p "$configDir"
 
 # --summary prints one line, such as "60 degrees and slight rain in Raleigh, NC", and exits.
@@ -81,38 +82,41 @@ settingsBtn=2
 
 trap 'pkill -P $$' EXIT INT TERM
 
-# Load configuration if available
-if [ -f "$configFile" ]; then
+# Load the same snapshot we compare against before saving automatic updates.
+load_config() {
+    local city="" lastWeatherUpdate=0 i
+    local savedCurrentTemp="--" savedCurrentHumidity="--" savedCurrentConditions="Unknown" savedCurrentWindSpeed="--"
+    for i in 0 1 2; do
+        local "savedForecastDate_${i}=--" "savedForecastMin_${i}=--" "savedForecastMax_${i}=--" "savedForecastCond_${i}=Unknown"
+    done
+    configSnapshot="$1"
+    cityName="" matchedPlace="" latitude=0.0 longitude=0.0 tempUnit="F" updateInterval=30
+    reset_readings
     # shellcheck source=/dev/null
-    source "$configFile"
-    # Convert lastWeatherUpdate string to integer if it exists
-    [[ -n "$lastWeatherUpdate" ]] && weatherLastUpdate=$lastWeatherUpdate || weatherLastUpdate=0
-    
+    source /dev/stdin <<< "$configSnapshot"
+    weatherLastUpdate="${lastWeatherUpdate:-0}"
+
     # Older versions could save the placeholder shown while detecting.
     if [[ -n "$city" && "$city" != "Detecting..." ]]; then
         cityName="$city"
     fi
-    
-    # Try to reload saved weather data
-    if [[ "$weatherLastUpdate" -gt 0 && "$currentTemp" == "--" ]]; then
-        [[ -n "$savedCurrentTemp" ]] && currentTemp="$savedCurrentTemp"
-        [[ -n "$savedCurrentHumidity" ]] && currentHumidity="$savedCurrentHumidity"
-        [[ -n "$savedCurrentConditions" ]] && currentConditions="$savedCurrentConditions"
-        [[ -n "$savedCurrentWindSpeed" ]] && currentWindSpeedMph="$savedCurrentWindSpeed"
-        
-        for i in {0..2}; do
-            varDate="savedForecastDate_$i"
-            varMin="savedForecastMin_$i"
-            varMax="savedForecastMax_$i"
-            varCond="savedForecastCond_$i"
-            
-            [[ -n "${!varDate}" ]] && forecastFormattedDates[i]="${!varDate}"
-            [[ -n "${!varMin}" ]] && forecastMinTemps[i]="${!varMin}"
-            [[ -n "${!varMax}" ]] && forecastMaxTemps[i]="${!varMax}"
-            [[ -n "${!varCond}" ]] && forecastConditions[i]="${!varCond}"
+
+    if [[ "$weatherLastUpdate" -gt 0 ]]; then
+        currentTemp="${savedCurrentTemp:---}"
+        currentHumidity="${savedCurrentHumidity:---}"
+        currentConditions="${savedCurrentConditions:-Unknown}"
+        currentWindSpeedMph="${savedCurrentWindSpeed:---}"
+        local varDate varMin varMax varCond
+        for i in 0 1 2; do
+            varDate="savedForecastDate_$i" varMin="savedForecastMin_$i"
+            varMax="savedForecastMax_$i" varCond="savedForecastCond_$i"
+            forecastFormattedDates[i]="${!varDate:---}"
+            forecastMinTemps[i]="${!varMin:---}"
+            forecastMaxTemps[i]="${!varMax:---}"
+            forecastConditions[i]="${!varCond:-Unknown}"
         done
     fi
-fi
+}
 
 # Helper functions
 time_diff() {
@@ -172,28 +176,43 @@ format_date() {
     date -d "$isoDate" "+%A, %B %d" 2>/dev/null || echo "$isoDate"
 }
 
-# Save configuration
+# Serialize writes. A lookup that used an older configuration must use the
+# latest saved settings and readings when another process wrote them first.
 save_config() {
-    local tempFile="${configFile}.$$"
+    local tempFile="${configFile}.$$" diskSnapshot=""
     {
-        printf 'city=%q\n' "$cityName"
-        printf 'latitude=%q\n' "$latitude"
-        printf 'longitude=%q\n' "$longitude"
-        printf 'tempUnit=%q\n' "$tempUnit"
-        printf 'updateInterval=%q\n' "$updateInterval"
-        printf 'lastWeatherUpdate=%q\n' "$weatherLastUpdate"
-        printf 'savedCurrentTemp=%q\n' "$currentTemp"
-        printf 'savedCurrentHumidity=%q\n' "$currentHumidity"
-        printf 'savedCurrentConditions=%q\n' "$currentConditions"
-        printf 'savedCurrentWindSpeed=%q\n' "$currentWindSpeedMph"
-        local i
-        for i in 0 1 2; do
-            printf 'savedForecastDate_%s=%q\n' "$i" "${forecastFormattedDates[i]}"
-            printf 'savedForecastMin_%s=%q\n' "$i" "${forecastMinTemps[i]}"
-            printf 'savedForecastMax_%s=%q\n' "$i" "${forecastMaxTemps[i]}"
-            printf 'savedForecastCond_%s=%q\n' "$i" "${forecastConditions[i]}"
-        done
-    } > "$tempFile" && mv -f "$tempFile" "$configFile"
+        flock -x 8 || return 1
+        if [[ "${1:-}" == "automatic" ]]; then
+            if [[ -e "$configFile" ]]; then
+                diskSnapshot="$(< "$configFile")" || return 1
+            fi
+            if [[ "$diskSnapshot" != "$configSnapshot" ]]; then
+                load_config "$diskSnapshot"
+                return 0
+            fi
+        fi
+
+        {
+            printf 'city=%q\n' "$cityName"
+            printf 'latitude=%q\n' "$latitude"
+            printf 'longitude=%q\n' "$longitude"
+            printf 'tempUnit=%q\n' "$tempUnit"
+            printf 'updateInterval=%q\n' "$updateInterval"
+            printf 'lastWeatherUpdate=%q\n' "$weatherLastUpdate"
+            printf 'savedCurrentTemp=%q\n' "$currentTemp"
+            printf 'savedCurrentHumidity=%q\n' "$currentHumidity"
+            printf 'savedCurrentConditions=%q\n' "$currentConditions"
+            printf 'savedCurrentWindSpeed=%q\n' "$currentWindSpeedMph"
+            local i
+            for i in 0 1 2; do
+                printf 'savedForecastDate_%s=%q\n' "$i" "${forecastFormattedDates[i]}"
+                printf 'savedForecastMin_%s=%q\n' "$i" "${forecastMinTemps[i]}"
+                printf 'savedForecastMax_%s=%q\n' "$i" "${forecastMaxTemps[i]}"
+                printf 'savedForecastCond_%s=%q\n' "$i" "${forecastConditions[i]}"
+            done
+        } > "$tempFile" && mv -f "$tempFile" "$configFile" || return 1
+        configSnapshot="$(< "$configFile")"
+    } 8> "${configFile}.lock"
 }
 
 # Play severe weather alert sound using Sox
@@ -248,7 +267,7 @@ get_location() {
         
         # Try to fetch location data
         local locationData
-        locationData=$(curl -s --connect-timeout 5 "https://ipinfo.io/json" 2>/dev/null)
+        locationData=$(curl -s --connect-timeout 5 --max-time 8 "https://ipinfo.io/json" 2>/dev/null)
         
         if [[ -n "$locationData" ]] && echo "$locationData" | jq -e '.city and .loc' &> /dev/null; then
             echo "Location data received successfully"
@@ -263,7 +282,7 @@ get_location() {
             loc=$(echo "$locationData" | jq -r '.loc // "0,0"')
             latitude=$(echo "$loc" | cut -d',' -f1)
             longitude=$(echo "$loc" | cut -d',' -f2)
-            save_config
+            save_config automatic
         fi
         # On failure nothing is saved, so detection is tried again next time.
     fi
@@ -281,7 +300,7 @@ fetch_weather_data() {
     if [[ $weatherLastUpdate -eq 0 || $elapsedMinutes -ge $updateInterval ]]; then
         local url="https://api.open-meteo.com/v1/forecast?latitude=$latitude&longitude=$longitude&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto"
         local response
-        response=$(curl -s --connect-timeout 10 "$url" 2>/dev/null)
+        response=$(curl -s --connect-timeout 10 --max-time 15 "$url" 2>/dev/null)
         
         if [[ -n "$response" ]] && echo "$response" | jq -e '.current.temperature_2m' &> /dev/null; then
             # Update current weather data
@@ -346,7 +365,7 @@ fetch_weather_data() {
             
             # Update timestamp
             weatherLastUpdate=$(date +%s)
-            save_config
+            save_config automatic
         else
             echo "Failed to fetch weather data. Response code: $?"
             if [[ -n "$response" ]]; then
@@ -501,6 +520,10 @@ print_summary() {
         echo "$temperature $degreeWord and ${currentConditions,,} in $cityName"
     fi
 }
+
+if [[ -f "$configFile" ]]; then
+    load_config "$(< "$configFile")"
+fi
 
 if [[ $summaryMode -eq 1 ]]; then
     { get_location; fetch_weather_data; } &> /dev/null

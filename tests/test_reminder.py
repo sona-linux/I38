@@ -180,6 +180,28 @@ class ReminderTests(unittest.TestCase):
         self.run_script('--missed')
         self.assertEqual(self.notices(), [])
 
+    def test_delivery_does_not_hide_another_reminder_due_at_the_same_time(self):
+        self.reminders.write_text('REM AT 12:00AM MSG First %2.\nREM AT 12:00AM MSG Second %2.\n')
+        self.run_script('First at 12:00am.')
+        recordedId = self.notices()[0].split()[3]
+        midnight = time.mktime(time.strptime(time.strftime('%Y-%m-%d'), '%Y-%m-%d'))
+        self.seen.write_text('{} {:.0f} {}\n'.format(time.strftime('%Y-%m-%d'), midnight + 20, recordedId))
+
+        self.run_script('--missed')
+        self.run_script('--missed')
+        self.assertEqual([notice.split(' -- ')[1] for notice in self.notices()],
+                         ['First at 12:00am.', 'Missed reminder: Second at 12:00am.'])
+
+    def test_ambiguous_delivery_time_does_not_hide_missed_reminders(self):
+        self.reminders.write_text('REM AT 12:00AM MSG First %1.\nREM AT 12:00AM MSG Second %1.\n')
+        self.seen.parent.mkdir(parents=True)
+        midnight = time.mktime(time.strptime(time.strftime('%Y-%m-%d'), '%Y-%m-%d'))
+        self.seen.write_text('{} {:.0f} 5\n'.format(time.strftime('%Y-%m-%d'), midnight + 20))
+
+        self.run_script('--missed')
+        self.assertCountEqual([notice.split(' -- ')[1] for notice in self.notices()],
+                              ['Missed reminder: First now.', 'Missed reminder: Second now.'])
+
     def test_new_daily_reminder_for_earlier_today_is_not_missed(self):
         self.use(2, 'Pills', '12', '0', 'AM')
         self.run_script('--missed')
