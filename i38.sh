@@ -771,8 +771,9 @@ from gi.repository import GLib
 def script(name, *arguments):
     return ' '.join([shlex.quote(str(scriptsPath / name))] + list(arguments))
 
-def entry(label, command='', key='', tab='', confirm='', status='', menu=()):
-    fields = {'label': label, 'key': key, 'tab': tab, 'command': command, 'confirm': confirm, 'status': status}
+def entry(label, command='', key='', tab='', confirm='', status='', menu=(), menuCommand='', statusInterval=0):
+    fields = {'label': label, 'key': key, 'tab': tab, 'command': command, 'confirm': confirm, 'status': status,
+              'menu_command': menuCommand, 'status_interval': statusInterval}
     fields = {name: value for name, value in fields.items() if value}
     if menu:
         fields['menu'] = menu
@@ -795,6 +796,8 @@ entries.extend([
     entry('Sound manager', 'python3 ' + script('sound_manager.py'), key='v'),
     entry('Password manager', script('passmanager.py'), key='m'),
     entry('Battery status', script('battery_status.sh', '--detailed'), key='Shift+b', status=script('battery_status.sh', '--summary')),
+    entry('Game controller battery', key='g', status=script('game_controller.sh', '--summary'), statusInterval=60,
+          menuCommand=script('game_controller.sh', '--menu')),
 ])
 if lockCommand:
     entries.append(entry('Lock screen', shlex.quote(lockCommand), key='Control+' + modKey + '+l', tab='Power'))
@@ -837,7 +840,7 @@ for table in customTables:
         custom = entry_from_table(table)
     except ValueError:
         continue
-    if not any(command_found(command) for command in [custom.command] + [choice[1] for choice in custom.menu]):
+    if not any(command_found(command) for command in [custom.command, custom.menuCommand] + [choice[1] for choice in custom.menu]):
         continue
     if isinstance(table.get('key'), str) and table['key'].strip():
         try:
