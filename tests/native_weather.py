@@ -1,6 +1,6 @@
 """Weather settings checks with a fake network. Run only on a private display:
 
-I38_PRIVATE_WEATHER_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_weather.py
+I38_PRIVATE_WEATHER_TEST=1 xvfb-run -a dbus-run-session -- python3 -B tests/native_weather.py
 """
 
 import os

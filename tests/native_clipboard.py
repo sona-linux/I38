@@ -1,6 +1,6 @@
 """Clipboard history window checks. Run only on a private display:
 
-I38_PRIVATE_CLIPBOARD_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_clipboard.py
+I38_PRIVATE_CLIPBOARD_TEST=1 xvfb-run -a dbus-run-session -- python3 -B tests/native_clipboard.py
 """
 
 import os

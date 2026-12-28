@@ -1,6 +1,6 @@
 """Checks for the applications menu, window list, and Wormhole settings. Run only on a private display:
 
-I38_PRIVATE_MENU_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_menu.py
+I38_PRIVATE_MENU_TEST=1 xvfb-run -a dbus-run-session -- python3 -B tests/native_menu.py
 """
 
 import importlib.util

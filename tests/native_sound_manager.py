@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Private GTK/virtual-audio checks. Never uses the desktop's audio server.
 
-Run: I38_PRIVATE_SOUND_TEST=1 dbus-run-session -- xvfb-run -a \
+Run: I38_PRIVATE_SOUND_TEST=1 xvfb-run -a dbus-run-session -- \
          python3 -B tests/native_sound_manager.py
 Requires PipeWire, WirePlumber, PulseAudio client tools, GTK3 and pulsectl.
 WirePlumber runs its policy-only profile, without hardware monitors.

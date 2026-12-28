@@ -220,31 +220,31 @@ I38_NATIVE_OCR_TEST=1 python3 -B -m unittest discover -s tests -p test_ocr.py -v
 The sound GUI check needs extra setup. It runs on a private display and session bus and never uses the desktop's audio server. It needs Xvfb, PipeWire, WirePlumber, and PulseAudio client tools.
 
 ```bash
-I38_PRIVATE_SOUND_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_sound_manager.py
+I38_PRIVATE_SOUND_TEST=1 xvfb-run -a dbus-run-session -- python3 -B tests/native_sound_manager.py
 ```
 
 The clipboard history window check also runs on a private display and session bus, so it does not touch your clipboard. It needs Xvfb, i3, and xclip.
 
 ```bash
-I38_PRIVATE_CLIPBOARD_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_clipboard.py
+I38_PRIVATE_CLIPBOARD_TEST=1 xvfb-run -a dbus-run-session -- python3 -B tests/native_clipboard.py
 ```
 
 The weather settings check uses a private display and a fake network. It needs Xvfb, i3, xdotool, and yad.
 
 ```bash
-I38_PRIVATE_WEATHER_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_weather.py
+I38_PRIVATE_WEATHER_TEST=1 xvfb-run -a dbus-run-session -- python3 -B tests/native_weather.py
 ```
 
 The keyboard check for the notes application, run dialog, and password manager needs Xvfb, i3, xdotool, and xclip.
 
 ```bash
-I38_PRIVATE_KEYBOARD_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_keyboard.py
+I38_PRIVATE_KEYBOARD_TEST=1 xvfb-run -a dbus-run-session -- python3 -B tests/native_keyboard.py
 ```
 
 The applications menu check needs Xvfb, i3, and xdotool.
 
 ```bash
-I38_PRIVATE_MENU_TEST=1 dbus-run-session -- xvfb-run -a python3 -B tests/native_menu.py
+I38_PRIVATE_MENU_TEST=1 xvfb-run -a dbus-run-session -- python3 -B tests/native_menu.py
 ```
 
 Automated checks do not prove audible output, speech, Braille, or physical key behavior. Test changes live with Cthulhu and Orca. The desktop shortcut creator has no automated checks.
