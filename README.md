@@ -41,13 +41,14 @@ Optional features use these packages when installed:
 - i38lock: Secure accessible screen locker, packaged in the Stormux repository and available at https://git.stormux.org/storm/i38lock. It requires Cthulhu or Orca 50 or newer for screen reader feedback.
 - libnotify: For sending notifications.
 - magic-wormhole: For file sharing with the Magic Wormhole panel.
-- network-manager-applet: For managing network connections from the system tray. I38 starts `nm-applet --indicator` when it is installed. When dex autostart is enabled, setup also writes `~/.config/autostart/nm-applet.desktop` so dex does not start a second copy under i3; other desktops are unaffected.
+- network-manager-applet: For managing network connections from the system tray. I38 starts `nm-applet --indicator` when it is installed, or plain `nm-applet` if the package was built without indicator support. The panel needs python-xlib to show the plain version. When dex autostart is enabled, setup also writes `~/.config/autostart/nm-applet.desktop` so dex does not start a second copy under i3; other desktops are unaffected.
 - pamixer: For the mute and unmute script.
 - pcmanfm: Graphical file manager.
 - playerctl: For music controls.
 - python-pillow, python-pytesseract, python-pyperclip, scrot, tesseract, and tesseract-data-eng: For OCR.
 - python-pulsectl: For I38 Sound Manager. Requires GTK3 and a running PulseAudio server, or PipeWire with pipewire-pulse. PulseAudio client tools (`pactl` 16 or newer) enable advanced controls.
 - python-pyudev: For USB connection and removal alerts.
+- python-xlib: For showing older tray icons in the panel, such as `nm-applet` built without indicator support.
 - remind: For reminder notifications. Automatic reminders also require notify-send.
 - sox: For sounds.
 - speech-dispatcher: Provides `spd-say` for I38's spoken announcements, such as USB alerts, OCR, and configuration reloads.
