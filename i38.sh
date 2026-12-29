@@ -941,8 +941,8 @@ EOF
 }
 
 write_nm_applet_autostart() {
-    # dex would start the system nm-applet.desktop without --indicator, whose menu
-    # i38-tray cannot read, and nm-applet runs only one copy. This user override
+    # dex would start the system nm-applet.desktop without --indicator, which
+    # i38-tray cannot show, and nm-applet runs only one copy. This user override
     # keeps dex from starting it under i3 so the i3 config can start the
     # --indicator version when it is supported. Other desktops still start it as before.
     if [[ "$dex" -ne 0 ]] || ! command -v nm-applet &> /dev/null; then
@@ -1742,13 +1742,12 @@ if [[ $udiskie -eq 0 ]]; then
 fi
 # I38 system tray and notification server
 echo "exec_always --no-startup-id sh -c 'dbus-update-activation-environment DISPLAY XAUTHORITY; exec python3 \"\$1\" --reload' sh \"${i3Path}/scripts/i38-tray/i38-tray.py\""
-# NetworkManager applet, shown in i38-tray. Without --indicator i38-tray needs python-xlib to show it.
+# NetworkManager applet, shown in i38-tray. Without --indicator i38-tray cannot show it.
 # Some distros build nm-applet without indicator support, and it then exits when given
-# --indicator. Those builds contain the error message, so look for it at login and start
-# plain nm-applet instead.
+# --indicator. Those builds contain the error message, so look for it at login and skip them.
 if command -v nm-applet &> /dev/null; then
     # shellcheck disable=SC2016  # Expanded by the shell i3 starts, not here.
-    echo 'exec --no-startup-id if grep -qF "indicator support not available" "$(command -v nm-applet)"; then exec nm-applet; else exec nm-applet --indicator; fi'
+    echo 'exec --no-startup-id grep -qF "indicator support not available" "$(command -v nm-applet)" || exec nm-applet --indicator'
 fi
 # Bluetooth applet, shown in i38-tray. Only one copy runs, so dex starting it too is harmless.
 if command -v blueman-applet &> /dev/null; then

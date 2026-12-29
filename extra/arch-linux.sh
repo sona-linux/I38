@@ -208,9 +208,6 @@ add_optional_dependencies() {
     if ! python_import_works 'import pyudev'; then
         add_install_package python-pyudev
     fi
-    if ! python_import_works 'import Xlib'; then
-        add_install_package python-xlib
-    fi
     command_exists udiskie || add_install_package udiskie
     command_exists xclip || add_install_package xclip
     command_exists xprintidle || add_install_package xprintidle
